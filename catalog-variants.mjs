@@ -1,0 +1,82 @@
+// Small Assembly Station recipes, verified against the Warden and Colonial recipe tables.
+// https://foxhole.wiki.gg/wiki/Small_Assembly_Station · Foxhole 1.68
+// Chassis (when required) is listed separately; inputs intentionally count only the upgrade.
+// The Tech label is an in-game confirmation checklist, not a calendar or tech-tree forecast.
+// All entries here use the SAS. A0E-9 parts are not rocket artillery variants, and
+// the rail-mounted Tempest Cannon uses ordinary artillery shells, not artillery rockets.
+const wiki='https://foxhole.wiki.gg/wiki/'
+const m=(name,faction,projectGroup,site,minutes,inputs,slug,baseVehicle,tech)=>({
+ name,faction,projectGroup,site,minutes,inputs,source:wiki+slug,mw:2,tech,
+ ...(baseVehicle?{baseVehicle}:{}),
+})
+
+export const variantProducts={
+  // small-tanks
+  jester:m("King Jester Mk. I-1","warden","small-tanks","Battery Line",10.0,{"scons":5,"a1":15,"a3":3},"King_Jester_Mk._I-1","King Spire Mk. I","King Jester Mk. I-1"),
+  gallant:m("King Gallant Mk. II","warden","small-tanks","Field Station",5.0,{"pcons":5,"a3":5},"King_Gallant_Mk._II","King Spire Mk. I","King Gallant Mk. II"),
+  ironhide:m("Devitt Ironhide Mk. IV","warden","small-tanks","Tank Factory",5.0,{"pcons":8,"a2":20,"a3":5},"Devitt_Ironhide_Mk._IV","Devitt Mk. III","Devitt Ironhide Mk. IV"),
+  devittMmr:m("Devitt-Caine Mk. IV MMR","warden","small-tanks","Tank Factory",5.0,{"pcons":3,"a1":20,"a4":3},"Devitt-Caine_Mk._IV_MMR","Devitt Mk. III","Devitt-Caine Mk. IV MMR"),
+  highwayman:m("Gallagher Highwayman Mk. III","warden","small-tanks","Tank Factory",7.0,{"pcons":5,"a2":10,"a3":5},"Gallagher_Highwayman_Mk._III","Gallagher Brigand Mk. I","Gallagher Highwayman Mk. III"),
+  outlaw:m("Gallagher Outlaw Mk. II","warden","small-tanks","Tank Factory",7.0,{"pcons":10,"a1":10,"a4":10},"Gallagher_Outlaw_Mk._II","Gallagher Brigand Mk. I","Gallagher Outlaw Mk. II"),
+  firebrand:m("Noble Firebrand Mk. XVII","warden","small-tanks","Tank Factory",7.0,{"pcons":10,"a2":10,"a3":15},"Noble_Firebrand_Mk._XVII","Noble Widow MK. XIV","Noble Firebrand Mk. XVII"),
+  chieftain:m("Silverhand Chieftain - Mk. VI","warden","small-tanks","Tank Factory",7.0,{"pcons":5,"a1":10,"a4":8},"Silverhand_Chieftain_-_Mk._VI","Silverhand - Mk. IV","Silverhand Chieftain - Mk. VI"),
+  thornfall:m("Gallagher Thornfall Mk. VI","warden","small-tanks","Weapons Platform",10.0,{"pcons":60,"a1":10,"a3":15,"a4":15},"Gallagher_Thornfall_Mk._VI","Gallagher Brigand Mk. I","Gallagher Thornfall Mk. VI"),
+  lordscar:m("Silverhand Lordscar - Mk. X","warden","small-tanks","Weapons Platform",10.0,{"scons":15,"a2":25,"a3":25},"Silverhand_Lordscar_-_Mk._X","Silverhand - Mk. IV","Silverhand Lordscar - Mk. X"),
+  vesta:m("T14 “Vesta” Tankette","colonial","small-tanks","Motor Pool",10.0,{"pcons":10,"a1":15},"T14_%E2%80%9CVesta%E2%80%9D_Tankette","T12 “Actaeon” Tankette","T14 “Vesta” Tankette"),
+  ixion:m("T20 “Ixion” Tankette","colonial","small-tanks","Motor Pool",5.0,{"cmats":10,"a1":15},"T20_%E2%80%9CIxion%E2%80%9D_Tankette","T12 “Actaeon” Tankette","T20 “Ixion” Tankette"),
+  spatha:m("85K-a “Spatha”","colonial","small-tanks","Tank Factory",7.0,{"pcons":12,"a1":10,"a4":8},"85K-a_%E2%80%9CSpatha%E2%80%9D","85K-b “Falchion”","85K-b “Falchion”"),
+  ranseur:m("86K-c “Ranseur”","colonial","small-tanks","Tank Factory",7.0,{"pcons":10,"a2":10,"a3":10},"86K-c_%E2%80%9CRanseur%E2%80%9D","86K-a “Bardiche”","86K-c “Ranseur”"),
+  pelekys:m("H-10 “Pelekys”","colonial","small-tanks","Tank Factory",5.0,{"pcons":8,"a2":20,"a3":5},"H-10_%E2%80%9CPelekys%E2%80%9D","H-5 “Hatchet”","H-10 “Pelekys”"),
+  vulcan:m("H-19 “Vulcan”","colonial","small-tanks","Tank Factory",5.0,{"pcons":8,"a2":20,"a3":5},"H-19_%E2%80%9CVulcan%E2%80%9D","H-5 “Hatchet”","H-19 “Vulcan”"),
+  kranesca:m("H-8 “Kranesca”","colonial","small-tanks","Tank Factory",5.0,{"pcons":5,"a1":20,"a4":5},"H-8_%E2%80%9CKranesca%E2%80%9D","H-5 “Hatchet”","H-8 “Kranesca”"),
+  ballista:m("HC-7 “Ballista”","colonial","small-tanks","Tank Factory",3.0,{"pcons":15,"a2":15},"HC-7_%E2%80%9CBallista%E2%80%9D","HC-2 “Scorpion”","HC-7 “Ballista”"),
+  talos:m("85V-g “Talos”","colonial","small-tanks","Weapons Platform",10.0,{"scons":10,"a1":10,"a3":15,"a4":15},"85V-g_%E2%80%9CTalos%E2%80%9D","85K-b “Falchion”","85V-g “Talos”"),
+  // small-rockets
+  skycaller:m("Niska-Rycker Mk. IX Skycaller","warden","small-rockets","Battery Line",5.0,{"pcons":10,"a1":10,"a3":8},"Niska-Rycker_Mk._IX_Skycaller","Niska Mk. I Gun Motor Carriage","Niska-Rycker Mk. IX Skycaller"),
+  squire:m("O'Brien V.200 Squire","warden","small-rockets","Battery Line",5.0,{"pcons":35,"a1":10,"a3":8},"O%27Brien_V.200_Squire","O'Brien V.190 Knave","O'Brien V.200 Squire"),
+  waspNest:m("Rycker 4/3-F Wasp Nest","warden","small-rockets","Battery Line",10.0,{"pcons":20,"a2":15,"a4":3},"Rycker_4/3-F_Wasp_Nest","","Rycker 4/3-F Wasp Nest"),
+  hadesNet:m("DAE 3b-2 “Hades' Net”","colonial","small-rockets","Battery Line",10.0,{"pcons":20,"a2":15,"a4":3},"DAE_3b-2_%E2%80%9CHades%27_Net%E2%80%9D","","DAE 3b-2 “Hades' Net”"),
+  retiarius:m("R-17 “Retiarius” Skirmisher","colonial","small-rockets","Battery Line",5.0,{"pcons":70,"a1":10,"a3":8},"R-17_%E2%80%9CRetiarius%E2%80%9D_Skirmisher","R-1 Hauler","R-17 “Retiarius” Skirmisher"),
+  deioneus:m("T13 “Deioneus” Rocket Battery","colonial","small-rockets","Battery Line",10.0,{"pcons":20,"a1":15,"a3":3},"T13_%E2%80%9CDeioneus%E2%80%9D_Rocket_Battery","T12 “Actaeon” Tankette","T13 “Deioneus” Rocket Battery"),
+  // small-other
+  dousingEngine:m("Dunne Dousing Engine 3r","warden","small-other","Small Assembly Station",5.0,{"cmats":15,"a2":5},"Dunne_Dousing_Engine_3r","Dunne Responder 3e","Dunne Dousing Engine 3r"),
+  landrunner:m("Dunne Landrunner 12c","warden","small-other","Small Assembly Station",5.0,{"cmats":10},"Dunne_Landrunner_12c","Dunne Transport","Dunne Landrunner 12c"),
+  leatherback:m("Dunne Leatherback 2a","warden","small-other","Small Assembly Station",5.0,{"cmats":10},"Dunne_Leatherback_2a","Dunne Transport","Dunne Leatherback 2a"),
+  loscann:m("Drummond Loscann 55c","warden","small-other","Motor Pool",3.0,{"cmats":3,"a2":5},"Drummond_Loscann_55c","Drummond 100a","Drummond Loscann 55c"),
+  spitfire:m("Drummond Spitfire 100d","warden","small-other","Motor Pool",3.0,{"cmats":3,"a2":10},"Drummond_Spitfire_100d","Drummond 100a","Drummond Spitfire 100d"),
+  duncansCoin:m("Duncan's Coin 14.5mm","warden","small-other","Motor Pool",10.0,{"cmats":30,"a2":20},"Duncan%27s_Coin_14.5mm","Swallowtail 988/127-2","Duncan's Coin 14.5mm"),
+  freeman:m("O'Brien V.101 Freeman","warden","small-other","Motor Pool",5.0,{"cmats":15,"a1":15},"O%27Brien_V.101_Freeman","O'Brien V.190 Knave","O'Brien V.101 Freeman"),
+  gravekeeper:m("O'Brien V.113 Gravekeeper","warden","small-other","Motor Pool",5.0,{"pcons":10,"a1":10},"O%27Brien_V.113_Gravekeeper","O'Brien V.110","O'Brien V.113 Gravekeeper"),
+  highlander:m("O'Brien V.121 Highlander","warden","small-other","Motor Pool",5.0,{"cmats":5,"a1":5},"O%27Brien_V.121_Highlander","O'Brien V.110","O'Brien V.121 Highlander"),
+  wildJack:m("O'Brien V.130 Wild Jack","warden","small-other","Motor Pool",5.0,{"cmats":10,"a1":10},"O%27Brien_V.130_Wild_Jack","O'Brien V.110","O'Brien V.130 Wild Jack"),
+  bolas:m("Leary AA-70 Bolas","warden","small-other","Battery Line",10.0,{"pcons":30,"a1":10,"a4":20},"Leary_AA-70_Bolas","","Leary AA-70 Bolas"),
+  blinder:m("Niska Mk. II Blinder","warden","small-other","Battery Line",5.0,{"pcons":5,"a2":10,"a4":3},"Niska_Mk._II_Blinder","Niska Mk. I Gun Motor Carriage","Niska Mk. II Blinder"),
+  scarTwin:m("Niska Mk. III Scar Twin","warden","small-other","Battery Line",5.0,{"pcons":5,"a4":5},"Niska_Mk._III_Scar_Twin","Niska Mk. I Gun Motor Carriage","Niska Mk. III Scar Twin"),
+  rampart:m("Balfour Rampart 68mm","warden","small-other","Field Station",5.0,{"pcons":5,"a4":5},"Balfour_Rampart_68mm","Collins Cannon 68mm","Balfour Rampart 68mm"),
+  cliffwrest:m("Cnute Cliffwrest","warden","small-other","Field Station",10.0,{"pcons":40},"Cnute_Cliffwrest","","Cnute Cliffwrest"),
+  augurRelay:m("Faden & Co. Augur Relay Bike","warden","small-other","Field Station",10.0,{"pcons":30,"a1":3},"Faden_%26_Co._Augur_Relay_Bike","","Faden & Co. Augur Relay Bike"),
+  fabricator:m("BMS - Fabricator","common","small-other","Field Station",15.0,{"pcons":10},"BMS_-_Fabricator","BMS - Universal Assembly Rig","BMS - Fabricator"),
+  scrapHauler:m("BMS - Scrap Hauler","common","small-other","Field Station",15.0,{"pcons":90,"a4":25},"BMS_-_Scrap_Hauler","","BMS - Scrap Hauler"),
+  stoneCamel:m("BMS - Stone Camel","common","small-other","Field Station",5.0,{"cmats":10},"BMS_-_Stone_Camel","BMS - Packmule Flatbed","BMS - Stone Camel"),
+  starbreaker:m("Huber Starbreaker 94.5mm","warden","small-other","Tank Factory",10.0,{"pcons":135,"a1":10,"a4":15},"Huber_Starbreaker_94.5mm","","Huber Starbreaker 94.5mm"),
+  stockade:m("Balfour Stockade 75mm","warden","small-other","Weapons Platform",7.0,{"scons":15,"a2":20,"a3":15},"Balfour_Stockade_75mm","Balfour Wolfhound 40mm","Balfour Stockade 75mm"),
+  stinger:m("00MS “Stinger”","colonial","small-other","Small Assembly Station",3.0,{"cmats":5},"00MS_%E2%80%9CStinger%E2%80%9D","03MM “Caster”","00MS “Stinger”"),
+  salva:m("R-12b - “Salva” Flame Truck","colonial","small-other","Small Assembly Station",5.0,{"cmats":15,"a2":5},"R-12b_-_%E2%80%9CSalva%E2%80%9D_Flame_Truck","R-12 - “Salus” Ambulance","R-12b - “Salva” Flame Truck"),
+  sisyphus:m("R-5b “Sisyphus” Hauler","colonial","small-other","Small Assembly Station",5.0,{"cmats":10},"R-5b_%E2%80%9CSisyphus%E2%80%9D_Hauler","R-1 Hauler","R-5b “Sisyphus” Hauler"),
+  speartip:m("R-9 “Speartip” Escort","colonial","small-other","Small Assembly Station",5.0,{"cmats":10},"R-9_%E2%80%9CSpeartip%E2%80%9D_Escort","R-1 Hauler","R-9 “Speartip” Escort"),
+  cestus:m("GA6 “Cestus”","colonial","small-other","Motor Pool",10.0,{"cmats":30,"a2":20},"GA6_%E2%80%9CCestus%E2%80%9D","G40 “Sagittarii”","GA6 “Cestus”"),
+  percutio:m("T5 “Percutio”","colonial","small-other","Motor Pool",5.0,{"cmats":10,"a1":10},"T5_%E2%80%9CPercutio%E2%80%9D","T3 “Xiphos”","T5 “Percutio”"),
+  gemini:m("T8 “Gemini”","colonial","small-other","Motor Pool",5.0,{"cmats":10,"a1":10},"T8_%E2%80%9CGemini%E2%80%9D","T3 “Xiphos”","T8 “Gemini”"),
+  icarus:m("UV-24 “Icarus”","colonial","small-other","Motor Pool",3.0,{"cmats":3,"a2":10},"UV-24_%E2%80%9CIcarus%E2%80%9D","UV-05a “Argonaut”","UV-24 “Icarus”"),
+  odyssey:m("UV-5c “Odyssey”","colonial","small-other","Motor Pool",3.0,{"cmats":3},"UV-5c_%E2%80%9COdyssey%E2%80%9D","UV-05a “Argonaut”","UV-5c “Odyssey”"),
+  zeal:m("DAE 5b “Zeal”","colonial","small-other","Battery Line",10.0,{"pcons":30,"a1":10,"a4":20},"DAE_5b_%E2%80%9CZeal%E2%80%9D","","DAE 5b “Zeal”"),
+  hoplite:m("HH-b “Hoplite”","colonial","small-other","Battery Line",5.0,{"pcons":3,"a4":3},"HH-b_%E2%80%9CHoplite%E2%80%9D","HH-a “Javelin”","HH-b “Hoplite”"),
+  peltast:m("HH-d “Peltast”","colonial","small-other","Battery Line",5.0,{"pcons":5,"a2":5,"a4":3},"HH-d_%E2%80%9CPeltast%E2%80%9D","HH-a “Javelin”","HH-d “Peltast”"),
+  smelter:m("40-45 “Smelter”","colonial","small-other","Field Station",5.0,{"pcons":5,"a4":5},"40-45_%E2%80%9CSmelter%E2%80%9D","AA-2 “Battering Ram”","40-45 “Smelter”"),
+  doru:m("AB-11 “Doru”","colonial","small-other","Field Station",5.0,{"pcons":5,"a3":3},"AB-11_%E2%80%9CDoru%E2%80%9D","AB-8 “Acheron”","AB-11 “Doru”"),
+  taurineRigger:m("AU-A150 Taurine Rigger","colonial","small-other","Field Station",10.0,{"pcons":40},"AU-A150_Taurine_Rigger","","AU-A150 Taurine Rigger"),
+  oracle:m("Kb-12 “Oracle”","colonial","small-other","Field Station",10.0,{"pcons":30,"a1":3},"Kb-12_%E2%80%9COracle%E2%80%9D","","Kb-12 “Oracle”"),
+  ruptura:m("DAE 2a-1 “Ruptura”","colonial","small-other","Tank Factory",10.0,{"pcons":135,"a1":10,"a4":15},"DAE_2a-1_%E2%80%9CRuptura%E2%80%9D","","DAE 2a-1 “Ruptura”"),
+  alekto:m("40-250 “Alekto” Heavy Cannon","colonial","small-other","Weapons Platform",7.0,{"scons":10,"a2":20,"a3":15},"40-250_%E2%80%9CAlekto%E2%80%9D_Heavy_Cannon","30-250 “Tisiphone” Field Cannon","40-250 “Alekto” Heavy Cannon"),
+  stygianBolt:m("945g “Stygian Bolt”","colonial","small-other","Weapons Platform",7.0,{"scons":15,"a2":20,"a3":15},"945g_%E2%80%9CStygian_Bolt%E2%80%9D","AA-2 “Battering Ram”","945g “Stygian Bolt”"),
+}

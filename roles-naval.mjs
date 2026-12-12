@@ -1,0 +1,32 @@
+// Display suffixes only: catalog product names, factions and costs remain unchanged.
+export const navalRoles = Object.freeze({
+  blacksteele: 'Fragata',
+  callahan: 'Battleship',
+  mercy: 'Portaaviones',
+  nakki: 'Submarino',
+  trident: 'Submarino',
+  conqueror: 'Destructor',
+  poseidon: 'Portaaviones',
+  titan: 'Battleship',
+  bluefin: 'Depósito flotante',
+  bowhead: 'Buque de recursos',
+  longhook: 'Buque base',
+  tummler: 'Buque cisterna',
+  blackbolt: 'Locomotora',
+  longrider: 'Vagón plataforma / Flatbed',
+  rockhold: 'Vagón de carbón',
+  holdout: 'Vagón de infantería',
+  roadhouse: 'Mantenimiento de vías / Caboose',
+  bloodtender: 'Vagón hospital',
+  tempest: 'Artillería ferroviaria / RSC',
+  steelbreaker: 'Vagón de combate Colonial',
+  warsmith: 'Vagón de combate Warden',
+});
+export const navalRoleSources = Object.freeze([
+  'https://foxhole.wiki.gg/wiki/LS',
+  'https://foxhole.wiki.gg/wiki/Railroad',
+  'https://foxhole.wiki.gg/wiki/BMS_Rockhold',
+  'https://foxhole.wiki.gg/wiki/Caboose',
+  'https://www.reddit.com/r/foxholegame/comments/1qii0fb/for_how_bad_the_trident_submarine_isno_wonder/',
+  'https://www.reddit.com/r/foxholegame/comments/1hbp1in',
+]);
