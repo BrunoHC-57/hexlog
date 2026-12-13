@@ -1,6 +1,6 @@
 import {ui,formatUI} from './i18n.mjs?v=0.1.83';
 import {inlineSiteName} from './site-icon-art.mjs?v=0.1.87';
-import {inlineItemName} from './depot-icons.mjs?v=0.1.87';
+import {inlineItemName} from './depot-icons.mjs?v=0.3.0';
 const fmt = {format:formatUI};
 const clean = v => typeof v==='string'?v.trim():'';
 export function renderProjectProduction(rows,{label=()=>'',open=false}={}){

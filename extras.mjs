@@ -13,7 +13,11 @@ import {mapMarkerTypes,mapRanges,pinTypes,legacyPinType,pinTypeKey,pinRange,ring
 import {overviewShape,overviewRegions} from './map-overview.mjs?v=0.1.48'
 import {mountMapViewport} from './map-viewport.mjs?v=0.1.83'
 import {terrainForRegion,terrainAttribution,terrainRegions} from './map-terrain.mjs?v=0.1.48'
+import {mountVehiclePicker} from './vehicle-picker.mjs?v=0.1.87'
+import {diaryVehicleGroups,diaryEntryName} from './diary-picker.mjs?v=0.1.87'
 
+import {depotIconFor,specificItemIcon,depotIconSource} from './depot-icons.mjs?v=0.3.0'
+import {diaryActions,diaryWorlds,allDiaryWars,diaryWorld,parseDiaryWar,diaryQty,diaryFilterOptions,diaryHistory,diaryTotals,removeDiaryRecord} from './diary-summary.mjs?v=0.1.83'
 
 const API = 'https://war-service-live.foxholeservices.com/api/worldconquest'
 const TTL = refreshInterval
@@ -36,7 +40,19 @@ let activeRunway = null
 let showApproaches = true
 const mapCameras = new Map()
 let coordinates = null
+let diaryAction = 'destroyed'
+let partisanAction = 'partisan-destroyed'
+const diaryScopes = Object.fromEntries(Object.keys(diaryActions).map(type=>[type,allDiaryWars]))
+const diaryCopy = {
+  destroyed:{opener:'Nueva baja',submit:'Guardar baja',empty:'Aún no hay bajas en esta vista.'},
+  built:{opener:'Nueva construcción',submit:'Guardar construcción',empty:'Aún no hay construcciones en esta vista.'},
+  'partisan-destroyed':{opener:'Nueva baja partisana',submit:'Guardar baja partisana',empty:'Aún no hay bajas partisanas en esta vista.'},
+  stolen:{opener:'Nuevo robo',submit:'Guardar robo',empty:'Aún no hay robos en esta vista.'},
+}
+const isPartisan = type => type==='partisan-destroyed'||type==='stolen'
 let lastWar = null
+
+const diarySingular = Object.freeze({built:'construido',destroyed:'destruido','partisan-destroyed':'destruido',stolen:'robado'})
 const pretty = {
   AshFieldsHex: 'Ash Fields', DeadLandsHex: 'Deadlands', StemaLandingHex: 'Stema Landing',
   AllodsBightHex: 'Allod’s Bight', CallahansPassageHex: 'Callahan’s Passage',
@@ -137,6 +153,225 @@ export function normalizeMarkers(dynamic, landmarks = []) {
     }
     return [{x,y,name:kind.name,group:kind.group,icon:kind.icon,iconType:item.iconType,...(kind.runway?{runway:true}:{}),...(kind.rangeKey?{rangeKey:kind.rangeKey}:{}),team:Object.hasOwn(factionName,item.teamId) ? factionName[item.teamId] : 'Sin facción indicada',near}]
   })
+}
+const diaryRemovalDate = () => new Intl.DateTimeFormat(uiLanguage()==='en'?'en-GB':'es-ES',{dateStyle:'short',timeStyle:'medium'})
+function diaryRemovalLabel(e) {
+  const when = new Date(e.at)
+  return `${diaryQty(e)} × ${e.name} · ${diaryWorlds[diaryWorld(e)]}${ui(' · Guerra ')}${e.war} · ${isNaN(when)?ui("Fecha desconocida"):diaryRemovalDate().format(when)}`
+}
+function confirmDiaryRemoval(host, candidates, name, commit, notice) {
+  if (!candidates.length||host.querySelector('.hx-diary-remove-dialog[open]')) return
+  const dialog = make('dialog','',{className:'hx-diary-remove-dialog'})
+  const heading = make('h2',ui("¿Eliminar el registro?"),{id:'hx-diary-remove-heading'})
+  dialog.setAttribute('aria-labelledby',heading.id)
+  const hint = make('p',candidates.length===1
+    ? ui("Se eliminará este registro completo del historial y del recuento.")
+    : ui('Hay varios registros de {name}. Elige cuál quieres eliminar. Los demás se conservarán.',{name}))
+  const detail = make('p','',{className:'hx-diary-remove-detail'})
+  const remark = make('small')
+  const error = make('p','',{className:'hx-diary-remove-error',hidden:true})
+  error.setAttribute('role','alert')
+  let selected = candidates.length===1?candidates[0]:null
+  let saving = false
+  let picker
+  const cancel = button(ui("Cancelar"),()=>dialog.close())
+  const confirm = button(ui("Eliminar registro"),async()=>{
+    if (!selected||saving) return
+    const expected = {...selected}
+    saving = true
+    cancel.disabled = confirm.disabled = true
+    if (picker) picker.disabled = true
+    error.hidden = true
+    const ok = await commit(next=>{next.diary=removeDiaryRecord(next.diary,expected)},{
+      onError:message=>{
+        if (!dialog.isConnected) {notice(message);return}
+        error.textContent=message
+        error.hidden=false
+      },
+    })
+    if (ok) { if (dialog.open) dialog.close(); notice(ui("Registro eliminado.")); return }
+    saving = false
+    cancel.disabled = confirm.disabled = false
+    if (picker) picker.disabled = false
+  },'hx-diary-remove-confirm')
+  function paintSelection() {
+    confirm.disabled = !selected
+    detail.hidden = !selected
+    detail.textContent=selected?diaryRemovalLabel(selected):''
+    remark.textContent=selected?.notes?ui('Nota: {notes}',{notes:selected.notes}):''
+    remark.hidden=!selected?.notes
+  }
+  dialog.append(heading,hint)
+  if (candidates.length>1) {
+    picker=select([['',ui("Elige un registro")],...candidates.map((entry,index)=>[String(index),`${index+1}. ${diaryRemovalLabel(entry)}`])],'')
+    dialog.append(control(ui("Registro que quieres eliminar"),picker))
+    picker.addEventListener('change',()=>{
+      selected=picker.value===''?null:candidates[Number(picker.value)]
+      paintSelection()
+    })
+  }
+  dialog.append(detail,remark,error,row(cancel,confirm))
+  dialog.addEventListener('cancel',event=>{if(saving)event.preventDefault()})
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true})
+  host.append(dialog)
+  paintSelection()
+  dialog.showModal()
+  ;(picker??cancel).focus()
+}
+function diary(host,state,commit,notice) {
+  host.classList.add('hx-diary')
+  host.append(make('h1',ui("Diario de guerra")),make('p',ui("Registra lo que construiste, destruiste o robaste. El diario no se actualiza con lo que haces en el juego.")))
+  const entries = Array.isArray(state.diary) ? state.diary : []
+  const warId = String(state.war || '')
+  const switcher = make('div','',{className:'hx-diary-switch'})
+  switcher.setAttribute('role','group')
+  switcher.setAttribute('aria-label',ui("Vista del diario"))
+  function activate(type) {
+    if (submit.disabled||diaryAction===type) return
+    diaryAction=type
+    if (isPartisan(type)) partisanAction=type
+    compose.open=false
+    title.value=''
+    mountDiaryPicker()
+    paint()
+  }
+  const tabs = [['destroyed','Destruidos'],['built','Construidos'],['partisan','Partisano']].map(([type,label])=>{
+    const tab = button(ui(label),()=>activate(type==='partisan'?partisanAction:type))
+    switcher.append(tab)
+    return [type,tab]
+  })
+  const partisanControls = make('div','',{className:'hx-diary-switch hx-diary-partisan'})
+  partisanControls.setAttribute('role','group')
+  partisanControls.setAttribute('aria-label',ui("Acción partisana"))
+  const partisanTabs = ['partisan-destroyed','stolen'].map(type=>{
+    const tab=button(ui(diaryActions[type]),()=>activate(type))
+    partisanControls.append(tab)
+    return [type,tab]
+  })
+  const compose = make('details','',{className:'hx-box hx-diary-compose'})
+  const opener = make('summary','',{className:'hx-diary-opener'})
+  const plus = make('span','',{className:'hx-diary-plus'})
+  plus.setAttribute('aria-hidden','true')
+  const newLabel = make('span')
+  opener.append(plus,newLabel)
+  const form = make('form')
+  compose.append(opener,form)
+  const builtGroups = diaryVehicleGroups(state.faction,'built')
+  const destroyedGroups = diaryVehicleGroups(state.faction,'destroyed')
+  let stolenGroups
+  const groupsForAction = () => {
+    if (diaryAction==='stolen') return stolenGroups??=diaryVehicleGroups(state.faction,'stolen')
+    return diaryAction==='built' ? builtGroups : destroyedGroups
+  }
+  const field = make('div','',{className:'hx-diary-vehicle'})
+  const label = make('span',ui("Vehículo o estructura"),{id:'hx-diary-vehicle-label'})
+  const pickHost = make('div')
+  const title = make('input','',{placeholder:ui("Nombre para el registro"),maxLength:80,disabled:true,hidden:true})
+  title.setAttribute('aria-label',ui("Nombre manual"))
+  let manual = false
+  let picker
+  const alternate = button(ui("Escribir otro nombre"), () => {
+    manual = !manual
+    picker.close()
+    pickHost.hidden = manual
+    title.hidden = title.disabled = !manual
+    title.required = manual
+    alternate.textContent = manual ? ui("Volver al catálogo") : ui("Escribir otro nombre")
+    if (manual) title.focus()
+    else pickHost.querySelector('button')?.focus()
+  },'hx-diary-alternate')
+  field.append(label,pickHost,title,alternate)
+  function mountDiaryPicker() {
+    picker = mountVehiclePicker(pickHost,groupsForAction(),{
+      labelledBy:label.id,requireSelection:true,foldGroups:true,closeOnPick:true,
+      emptyLabel:diaryAction==='stolen'?ui("Elegir vehículo"):ui("Elegir vehículo o estructura"),searchLabel:ui('Buscar nombre o tipo en español o inglés'),
+    })
+  }
+  mountDiaryPicker()
+  const quantity = make('input','',{type:'number',value:'1',min:'1',max:'9999',step:'1',required:true})
+  const world = select([['able',ui("ABLE (principal)")],['charlie','CHARLIE']],'able')
+  const war = make('input','',{type:'text',inputMode:'numeric',pattern:'[0-9]{1,6}',value:warId,required:true,maxLength:6,placeholder:ui("Número de guerra")})
+  const note = make('input','',{placeholder:ui("Ej.: Terminus, con el regimiento"),maxLength:200})
+  const submit = make('button','',{type:'submit',className:'hx-primary'})
+  const numbers = {able:warId,charlie:''}
+  war.addEventListener('input',()=>{numbers[world.value]=war.value})
+  world.addEventListener('change',()=>{war.value=numbers[world.value]??''})
+  form.append(field,control(ui("Cantidad"),quantity),control(ui("Servidor"),world),control(ui("Número de guerra"),war),control(ui("Nota opcional"),note),submit)
+  form.addEventListener('submit',async event=>{
+    event.preventDefault()
+    if (submit.disabled) return
+    const n = Number(quantity.value)
+    const name = diaryEntryName({manual,customName:title.value,vehicleKey:picker.value,groups:groupsForAction()})
+    const warNumber = parseDiaryWar(war.value)
+    if (!name || !Number.isInteger(n) || n<1 || n>9999 || !warNumber) {
+      notice(ui("Elige qué quieres registrar e indica una cantidad del 1 al 9.999 y un número de guerra válido."))
+      return
+    }
+    const e = {id:uid(),world:world.value,war:warNumber,name,quantity:n,type:diaryAction,notes:note.value.trim(),at:new Date().toISOString()}
+    submit.disabled = true
+    if (await commit(next=>{(next.diary ??= []).push(e)})) {
+      notice(ui('Registro guardado en {world} · Guerra {war}.',{world:diaryWorlds[e.world],war:e.war}))
+    } else submit.disabled = false
+  })
+  const overview = make('h2',ui("Recuento total"))
+  const summaryValue = make('strong')
+  const summary = make('div','',{className:'hx-diary-summary-row'})
+  summary.append(overview,summaryValue)
+  const warOption = select([], '')
+  const cards = make('div','',{className:'hx-diary-cards'})
+  const records = make('div')
+  const paint = () => {
+    const partisan = isPartisan(diaryAction)
+    const copy = diaryCopy[diaryAction]
+    for (const [type,tab] of tabs) tab.setAttribute('aria-pressed',String(type===(partisan?'partisan':diaryAction)))
+    partisanControls.hidden=!partisan
+    for (const [type,tab] of partisanTabs) tab.setAttribute('aria-pressed',String(type===diaryAction))
+    label.textContent=diaryAction==='stolen'?ui("Vehículo"):ui("Vehículo o estructura")
+    newLabel.textContent = ui(copy.opener)
+    submit.textContent = ui(copy.submit)
+    const options = diaryFilterOptions(entries,warId,diaryAction)
+    warOption.replaceChildren(...options.map(([value,label])=>make('option',label,{value})))
+    const scope = diaryScopes[diaryAction]
+    warOption.value = options.some(([key])=>key===scope)?scope:allDiaryWars
+    diaryScopes[diaryAction]=warOption.value
+    const list = diaryHistory(entries,diaryAction,warOption.value,warId)
+    const totals = diaryTotals(list,builtGroups)
+    summaryValue.textContent = `${formatUI(totals.total)} ${ui(totals.total===1?diarySingular[diaryAction]:diaryActions[diaryAction]).toLowerCase()}`
+    cards.replaceChildren()
+    if (!totals.cards.length) cards.append(make('p',ui(copy.empty)))
+    for (const item of totals.cards) {
+      const tile = make('div','',{className:'hx-diary-card'})
+      const icon = item.icon || depotIconFor(item.name,'unidad','Vehicles')
+      const remove = button('−',()=>confirmDiaryRemoval(host,item.records,item.name,commit,notice),'hx-diary-card-remove')
+      remove.setAttribute('aria-label',ui('Eliminar registro de {name}',{name:item.name}))
+      remove.replaceChildren(make('span','−',{className:'hx-diary-remove-mark'}))
+      const art = make('div','',{className:'hx-diary-card-art'})
+      const amount = formatUI(item.quantity)
+      art.append(
+        make('img','',{src:depotIconSource(icon),alt:'',width:128,height:96,loading:'lazy',decoding:'async'}),
+        make('strong',amount,{className:'hx-diary-number'+(amount.length>3?' hx-diary-number-wide':'')}),
+      )
+      tile.append(remove,art,make('span',item.name,{className:'hx-diary-model'}))
+      cards.append(tile)
+    }
+    records.replaceChildren()
+    if (!list.length) records.append(make('p',ui("No hay registros con este filtro.")))
+    for (const e of list) {
+      const entry = make('div','',{className:'hx-event'})
+      const body = make('div')
+      const icon = specificItemIcon(e.name)
+      const title = make('strong',diaryQty(e)+' × '+e.name,{className:icon?'item-name-icon':''})
+      if(icon) title.append(make('img','',{src:depotIconSource(icon),alt:'',width:22,height:22,loading:'lazy',decoding:'async'}))
+      body.append(title,make('small',diaryWorlds[diaryWorld(e)]+ui(" · Guerra ")+e.war+' · '+dateLabel(e.at)))
+      if (e.notes) body.append(make('p',e.notes))
+      const remove = button(ui("Eliminar"),()=>confirmDiaryRemoval(host,[e],e.name,commit,notice))
+      entry.append(body,remove)
+      records.append(entry)
+    }
+  }
+  warOption.addEventListener('change',()=>{diaryScopes[diaryAction]=warOption.value;paint()})
+  host.append(switcher,partisanControls,compose,panel(summary,control(ui("Filtrar por guerra"),warOption),cards),panel(make('h2',ui("Historial")),records))
+  paint()
 }
 function mapRing(layer,range,point,extent){
   layer.replaceChildren()
@@ -1022,6 +1257,48 @@ export function renderExtras(view,root,state,commit,notice = ()=>{}) {
     .hx-extras input,.hx-extras select,.hx-extras button {min-height:2.55rem;font:inherit;color:inherit;background:var(--raised);border:1px solid var(--control-border);border-radius:.4rem;padding:.4rem .65rem;max-width:100%}
     .hx-extras button {cursor:pointer}
     .hx-extras button:hover {border-color:var(--accent,#8faa55)}
+    .hx-diary-switch {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.3rem;max-width:29rem;border:1px solid var(--border);border-radius:.7rem;padding:.3rem;background:var(--panel)}
+    .hx-diary-partisan {grid-template-columns:repeat(2,minmax(0,1fr));max-width:18rem}
+    .hx-diary-partisan[hidden] {display:none!important}
+    .hx-diary-switch button {min-height:44px;background:transparent;border-color:transparent;font-weight:650}
+    .hx-diary-switch button[aria-pressed=true] {border-color:var(--accent);background:var(--accent-bg)}
+    .hx-diary-compose {padding:0}
+    .hx-diary-compose:not([open])>form {display:none}
+    .hx-diary-compose>form {margin:.2rem 1rem 1rem}
+    .hx-diary-opener {display:flex;align-items:center;gap:.55rem;min-height:44px;padding:.55rem .85rem;font-weight:650;list-style:none;cursor:pointer;border-radius:.65rem}
+    .hx-diary-opener::-webkit-details-marker {display:none}
+    .hx-diary-opener:hover {color:var(--accent)}
+    .hx-diary-plus {width:1.55rem;height:1.55rem;display:grid;place-items:center;border:1px solid var(--border);border-radius:.35rem;color:var(--accent);line-height:1;font-size:1.05rem}
+    .hx-diary-plus::before {content:'+'}
+    .hx-diary-compose[open] .hx-diary-plus::before {content:'−'}
+    .hx-diary-summary-row {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.45rem 1rem}
+    .hx-diary-summary-row strong {color:var(--accent);font-variant-numeric:tabular-nums}
+    .hx-diary-cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,8.6rem),1fr));gap:.65rem}
+    .hx-diary-card {--diary-card-inset:.6rem;position:relative;display:grid;grid-template-rows:minmax(5rem,1fr) auto;aspect-ratio:1;gap:.22rem;min-width:0;padding:var(--diary-card-inset);border-radius:.65rem;border:1px solid var(--border);background:var(--raised)}
+    .hx-diary-card-art {display:grid;place-items:center;min-width:0;min-height:0;position:relative}
+    .hx-diary-card-art img {display:block;width:min(100%,5.7rem);height:clamp(4.55rem,9vw,6.15rem);max-height:100%;object-fit:contain;pointer-events:none}
+    .hx-diary-card-art img:is([src^="./depot-icons/naval-"],[src^="./vehicle-art/"]) {width:100%;border-radius:.32rem}
+    .hx-diary-number {position:absolute;inset-inline-end:0;z-index:1;display:grid;place-items:center;box-sizing:border-box;width:2rem;height:2rem;min-height:2rem;padding:0;border-radius:.35rem;line-height:1}
+    .hx-diary-number {inset-block-start:0;background:var(--panel);border:1px solid var(--border);color:var(--text);font-size:.92rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;white-space:normal;text-align:center;padding:.12rem}
+    .hx-diary-number-wide {width:2.55rem;height:2.55rem;font-size:.73rem}
+    .hx-diary-model {font-size:.88rem;line-height:1.28;text-align:center;min-height:2.2em;align-content:center;overflow-wrap:anywhere}
+    .hx-extras button.hx-diary-card-remove {position:absolute;inset-inline-start:var(--diary-card-inset);inset-block-start:var(--diary-card-inset);z-index:1;display:grid;align-items:start;justify-items:start;width:1.5rem;height:1.5rem;min-height:1.5rem;padding:0;border:0;background:transparent;color:var(--text);line-height:1}
+    .hx-diary-remove-mark {display:grid;place-items:center;width:1rem;height:1rem;background:var(--panel);border:1px solid var(--border);border-radius:.23rem;font-size:.88rem}
+    .hx-extras button.hx-diary-card-remove:is(:hover,:focus-visible) .hx-diary-remove-mark {color:#ffd4d4;background:#532d30;border-color:#ffa0a0}
+    .hx-diary-remove-dialog {color:var(--text);background:var(--panel);border:1px solid var(--border);width:min(30rem,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);padding:1rem;border-radius:.75rem;overflow:auto}
+    .hx-diary-remove-dialog[open] {display:grid;gap:.8rem}
+    .hx-diary-remove-dialog [hidden] {display:none!important}
+    .hx-diary-remove-dialog .hx-row {justify-content:flex-end}
+    .hx-extras .hx-diary-remove-confirm {color:#ffd4d4;background:#532d30;border-color:#ac6767}
+    .hx-diary-remove-confirm:disabled {opacity:.48;cursor:default}
+    .hx-diary-remove-detail {padding:.6rem .7rem;border-radius:.4rem;background:var(--raised);overflow-wrap:anywhere}
+    .hx-diary-remove-dialog small {overflow-wrap:anywhere}
+    .hx-diary-remove-error {color:#ffb1b1}
+    @media (pointer:coarse) {.hx-extras button.hx-diary-card-remove{min-height:44px;width:44px;height:44px}}
+    .hx-diary-cards>p {grid-column:1/-1;color:var(--muted)}
+    .hx-extras .hx-diary-vehicle {width:100%;display:grid;gap:.35rem;min-width:0}
+    .hx-extras .hx-diary-vehicle [hidden] {display:none!important}
+    .hx-extras .hx-diary-alternate {justify-self:start;background:transparent;border-color:transparent;text-decoration:underline;text-underline-offset:.2em}
     .hx-extras button.hx-primary {border-color:var(--accent,#8faa55);font-weight:650}
     .hx-extras a {color:inherit;text-underline-offset:.2em}
     .hx-chip {display:inline-flex;border:1px solid #575e5c;border-radius:1em;padding:.35rem .65rem}
@@ -1156,5 +1433,6 @@ export function renderExtras(view,root,state,commit,notice = ()=>{}) {
     @media (max-width:760px) {.hx-extras .hx-map-layout {grid-template-columns:1fr}}
   `)
   host.append(style)
-  if (view === 'map') mapView(host,state,commit,notice,mapMode)
+  if (view === 'diary') diary(host,state,commit,notice)
+  else if (view === 'map') mapView(host,state,commit,notice,mapMode)
 }

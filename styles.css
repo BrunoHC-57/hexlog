@@ -311,6 +311,8 @@ main:has(>.account-gate){max-width:none;padding-block:0}
 .hx-feedback-dialog form,.hx-feedback-dialog label{display:grid;gap:.35rem}
 .hx-feedback-dialog form{gap:.65rem}
 .hx-feedback-dialog [hidden]{display:none}
+.hx-feedback-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.hx-feedback-actions button{flex:1 1 auto}
 .hx-feedback-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem}
 .hx-feedback-heading h2{margin:0}
 .hx-feedback-dialog label :is(input,textarea,select){width:100%;font-size:1rem;resize:vertical}

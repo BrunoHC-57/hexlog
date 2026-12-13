@@ -1,6 +1,6 @@
 import {ui} from './i18n.mjs?v=0.1.83';
 import {mapIconPath,mapIconAttribution} from './map-icon-art.mjs?v=0.1.56'
-import {inlineSpecificItemName} from './depot-icons.mjs?v=0.1.87'
+import {inlineSpecificItemName} from './depot-icons.mjs?v=0.3.0'
 const siteIds = new Map([
  ['factory',34],['fábrica de ciudad',34],['mass production factory',51],['fábrica de producción en masa',51],
  ['garage',12],['garaje',12],['refinery',17],['refinería',17],['refinería de ciudad',17],

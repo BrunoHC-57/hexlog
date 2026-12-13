@@ -1,6 +1,11 @@
 import {makeActiveWar,readWarFollow,writeWarFollow,WAR_FOLLOW_KEY,WAR_REFRESH_MS} from './active-war.mjs?v=0.1.102';
-import {renderNotice,noticeLinkText} from './notices.mjs?v=0.2.0';
+import {renderNotice,noticeLinkText} from './notices.mjs?v=0.3.0';
+import {mountFeedback} from './feedback.mjs?v=0.3.0';
 import {makeTranslator,ui,uiLanguage,readLanguage,writeLanguage,formatUI} from './i18n.mjs?v=0.1.83';
+import {makeTabSession} from './tab-session.mjs?v=0.1.71';
+import {GUEST_WORKSPACE,accountWorkspaceKey,workspaceStore,copyGuestProjects,copyLegacyAccountRows,legacyTransferCounts,workspaceDigest} from './account-workspace.mjs?v=0.1.73';
+import {makeDrivePanel} from './drive-panel.mjs?v=0.1.96';
+import {makeIdeaBudgets,setIdeaMaterial,suggestIdeas,openIdeaCalculation} from './ideas.mjs?v=0.1.87';
 import {inlineSiteName,siteArtCredits} from './site-icon-art.mjs?v=0.1.87';
 import {captureProjectContext,checkProjectContext} from './project-dialog.mjs';
 import {chassisFor,chassisSitePhrase} from './chassis.mjs';
@@ -8,7 +13,7 @@ import {catalogPickerLabel,materialPickerName,materialPickerLabels,productRole} 
 import {renderOperation,makeOperationDrafts,addOperationLine,changeOperationRoute,operationProjectFields,operationGroups,operationQuantity,batchPacks,MAX_OPERATION_UNITS,displayedRoutes} from './calculator.mjs?v=0.1.87';
 import {materials,products,recipes,catalogMeta} from './catalog.mjs';
 import {plan,cargo,productRoute,materialRecipe} from './core.mjs';
-import {initial,PROJECT_MATERIAL_CAP,PROJECT_CREATE_LIMIT,validate,id,switchProfile,recordContainer,makeStateStore,projectRecorded,recordProjectMaterial} from './state.mjs?v=0.1.69';
+import {initial,PROJECT_MATERIAL_CAP,PROJECT_CREATE_LIMIT,validate,id,switchProfile,recordContainer,containerCount,projectRecorded,recordProjectMaterial} from './state.mjs?v=0.1.69';
 import {mountVehiclePicker} from './vehicle-picker.mjs?v=0.1.87';
 import {smallAmmoSources} from './roles-small-ammo.mjs';
 import {navalRoleSources} from './roles-naval.mjs?v=0.1.6';
@@ -17,13 +22,17 @@ import {navalBill} from './naval-bill.mjs';
 import {fabricationGroups,farmGroups} from './catalog-groups.mjs';
 import {isFarmMaterial,projectMaterials,packedLiquid,toQuantity,projectConversion,convertProjectMaterial} from './project-tools.mjs';
 import {renderProjectProduction} from './project-production.mjs?v=0.1.87';
-import {depotIconFor,inlineItemName} from './depot-icons.mjs?v=0.1.87';
+import {depotIconFor,inlineItemName} from './depot-icons.mjs?v=0.3.0';
+import {renderDepots} from './depots.mjs?v=0.1.87';
 import {renderExtras} from './extras.mjs?v=0.1.87';
 const main=document.querySelector('main'),nav=document.querySelector('nav'),menu=document.querySelector('#hamb');
+// Keep the Ideas prototype available for future development, not in the first release.
+const IDEAS_ENABLED=false;
 document.documentElement.lang=readLanguage();
 const t=(key,values)=>makeTranslator(uiLanguage())(key,values);
-const labels={projects:'▤',calc:'▦',map:'⌖',settings:'⚙'};
+const labels={projects:'▤',calc:'▦',stock:'⬡',...(IDEAS_ENABLED?{ideas:'◇'}:{}),map:'⌖',diary:'▱',settings:'⚙'};
 function shellLanguage(){
+ feedback.refresh();
  for(const kind of ['privacy','credits']){
   const noticeLink=document.querySelector('#hx-'+kind+'-link');
   if(noticeLink)noticeLink.textContent=noticeLinkText(uiLanguage(),kind);
@@ -32,26 +41,36 @@ function shellLanguage(){
  const creatorCredit=document.querySelector('#creator-credit');
  if(creatorCredit)creatorCredit.textContent=(en?'By ':'Por ')+'bRUCTALION';
  document.title='HEXLOG · '+ui('Logística de Foxhole');
- for(const [id,caption] of [['faction-label','Facción activa'],['brand-caption','Logística de Foxhole'],['skip-link','Saltar al contenido']]){
+ for(const [id,caption] of [['faction-label','Facción activa'],['brand-caption','Logística de Foxhole'],['skip-link','Saltar al contenido'],['hx-account-settings','Ver configuración']]){
   const el=document.querySelector('#'+id);if(el)el.textContent=ui(caption);
  }
  const buildCaption=document.querySelector('#build-caption');
- if(buildCaption)buildCaption.textContent=ui('Proyecto no oficial')+' · v0.2.0';
+ if(buildCaption)buildCaption.textContent=ui('Proyecto no oficial')+' · v0.3.0';
  document.querySelector('#language-es')?.setAttribute?.('aria-pressed',String(!en));
  document.querySelector('#language-en')?.setAttribute?.('aria-pressed',String(en));
  document.querySelector('#sidebar')?.setAttribute?.('aria-label',ui('Navegación lateral'));
  nav.setAttribute?.('aria-label',ui('Secciones'));
  document.querySelector('#veil')?.setAttribute?.('aria-label',ui('Cerrar menú'));
+ document.querySelector('#hx-account-logout')?.setAttribute?.('aria-label',ui('Cerrar sesión'));
+ document.querySelector('#hx-account-logout')?.setAttribute?.('title',ui('Cerrar sesión'));
+ document.querySelector('#hx-account-menu summary')?.setAttribute?.('aria-label',ui('Opciones de cuenta'));
+ document.querySelector('#hx-account-menu summary')?.setAttribute?.('title',ui('Opciones de cuenta'));
  menu.setAttribute?.('aria-label',t(document.body?.classList?.contains?.('drawer')?'nav.close':'nav.open'));
 }
-const stateStore=makeStateStore({key:'hexlog.pages.state.v1'});
+const guestStore=workspaceStore(GUEST_WORKSPACE);
 let followsWar=readWarFollow(globalThis.localStorage);
 let warApplying=false;
 const able=makeActiveWar({storage:globalThis.localStorage,onUpdate:()=>{paintWarStatus();void applyFollowingWar();}});
+const accountOnlyRoutes=new Set(['stock','diary']);
+const tabSession=makeTabSession();
+let stateStore=guestStore;
 let state,storageRaw;let loadError='';
 try{const snapshot=stateStore.read();state=snapshot.state;storageRaw=snapshot.raw}catch{state=initial();loadError='No pude leer el guardado anterior. Importa una copia desde Ajustes si tienes una.'}
 let route='projects',selected='',other=false,lastUndo=null,timer,remoteRenderPending=false;
+const feedback=mountFeedback({links:document.querySelector('#hx-feedback-links'),dialog:document.querySelector('dialog#hx-feedback'),language:uiLanguage,route:()=>route,version:'0.3.0'});
 let calcDrafts=makeOperationDrafts();
+const ideaBudgets=makeIdeaBudgets();
+const ideaBudget=()=>ideaBudgets.forScope(state.faction,state.war);
 let calc=calcDrafts.forFaction(state.faction);
 const fmt=formatUI, esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const roleSources=[...new Set([...navalRoleSources,...airLandRoleSources,...smallAmmoSources])];
@@ -66,6 +85,20 @@ const productIconItem=k=>Object.hasOwn(products,k)?catalogPickerLabel(k,products
 const countText=(k,n)=>`${fmt(n)} ${unit(k)}`;
 const num=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<1||n>1e8)throw Error('Introduce un número entero entre 1 y 100.000.000.');return n};
 function notice(text){const node=document.querySelector('#toast');node.textContent=ui(typeof text==='string'?text:'');clearTimeout(timer);timer=setTimeout(()=>node.textContent='',4000)}
+function useWorkspace(scope){
+ const target=scope===GUEST_WORKSPACE?guestStore:workspaceStore(scope);
+ let snapshot;
+ try{snapshot=target.read();}catch(e){if(scope!==GUEST_WORKSPACE)throw e;snapshot={state:initial(),raw:null};loadError='No pude leer tu libreta de invitado.';}
+ if(stateStore===target)return;
+ stateStore=target;lastUndo=null;remoteRenderPending=false;selected='';other=false;
+ calcDrafts=makeOperationDrafts();adoptSnapshot(snapshot);calc=calcDrafts.forFaction(state.faction);
+ document.querySelector('dialog')?.remove();
+ render();
+ queueMicrotask(()=>{void applyFollowingWar();});
+}
+function guardWorkspace(target){
+ if(target!==stateStore||(target!==guestStore&&!drivePanel.connected()))throw Error('Cambió la libreta activa. No se guardaron esos cambios.');
+}
 function adoptSnapshot(snapshot){
  const changedFaction=state.faction!==snapshot.state.faction;
  state=snapshot.state;storageRaw=snapshot.raw;
@@ -82,7 +115,7 @@ function refreshFromStorage(){
  if(snapshot.raw===storageRaw)return;
  const warnUndo=Boolean(lastUndo);
  lastUndo=null;adoptSnapshot(snapshot);remoteRenderPending=true;
- renderRemoteWhenIdle();
+ renderRemoteWhenIdle();drivePanel.schedule();
  if(warnUndo)notice('Otra pestaña guardó cambios. Ya no puedes deshacer tu último cambio.');
 }
 window.addEventListener('storage',event=>{
@@ -90,14 +123,14 @@ window.addEventListener('storage',event=>{
  try{refreshFromStorage();}catch{/* Preserve the visible state if the external save cannot be read. */}
 });
 document.addEventListener('focusout',()=>{if(remoteRenderPending)setTimeout(renderRemoteWhenIdle,0);setTimeout(refreshFollowingWar,0);});
-async function commit(fn,{undo=false,allowUnreadable=false,expectedRaw,onError=notice}={}){
+async function commit(fn,{undo=false,allowUnreadable=false,expectedRaw,onError=notice,skipSync=false}={}){
  const target=stateStore;
  try{
-  const {snapshot,prior}=await target.transact(n=>{return fn(n);},{allowUnreadable,expectedRaw});
+  const {snapshot,prior}=await target.transact(n=>{guardWorkspace(target);return fn(n);},{allowUnreadable,expectedRaw});
   if(target!==stateStore)return false;
   adoptSnapshot(snapshot);remoteRenderPending=false;
   lastUndo=undo&&prior?{expected:snapshot.raw,prior}:null;
-  render();return true;
+  render();if(!skipSync)drivePanel.schedule();return true;
  }catch(e){
   try{refreshFromStorage();}catch{/* Import is the only explicit recovery path. */}
   onError(e.message||'No se pudo guardar.');return false;
@@ -108,12 +141,72 @@ async function undo(){
  const {expected,prior}=lastUndo;
  try{
   const target=stateStore;
-  const {undone,snapshot}=await target.undo(expected,prior);
+  const {undone,snapshot}=await target.undo(expected,prior,()=>guardWorkspace(target));
   if(target!==stateStore)return;
   adoptSnapshot(snapshot);lastUndo=null;remoteRenderPending=false;render();
+  if(undone)drivePanel.schedule();
   notice(undone?'Último cambio deshecho.':'Otra pestaña guardó cambios. No se deshizo nada.');
  }catch{notice('No se pudo deshacer.');}
 }
+const drivePanel=makeDrivePanel({
+ tabSession,digest:workspaceDigest,
+ mayPull:()=>!document.querySelector('dialog[open]')&&!document.activeElement?.matches?.('input, textarea, select, [contenteditable="true"]'),
+ readClean:()=>{try{return stateStore===guestStore?null:JSON.parse(globalThis.localStorage.getItem(stateStore.key+'.drive-clean')??'null');}catch{return null;}},
+ writeClean:(id,fingerprint)=>{
+  const target=stateStore;
+  if(target===guestStore)return;
+  void workspaceDigest(fingerprint).then(hash=>{
+   if(stateStore!==target||globalThis.localStorage.getItem(target.key+'.drive-head')!==id)return;
+   globalThis.localStorage.setItem(target.key+'.drive-clean',JSON.stringify({id,hash}));
+  }).catch(()=>{});
+ },
+ getSnapshot:()=>stateStore.read(),
+ enterCachedWorkspace:scope=>useWorkspace(scope),
+ enterWorkspace: async(permissionId,stillValid,expectedScope)=>{
+  const scope=await accountWorkspaceKey(permissionId);
+  if(!stillValid())return false;
+  if(expectedScope&&scope!==expectedScope)throw Object.assign(Error('La cuenta devuelta por Google no coincide con esta sesión. Vuelve a conectar.'),{code:'identity'});
+  if(stateStore.scope!==scope)useWorkspace(scope);
+  return scope;
+ },
+ leaveWorkspace:()=>useWorkspace(GUEST_WORKSPACE),
+ guestSnapshot:()=>guestStore.read(),
+ readHead:()=>{try{return stateStore===guestStore?null:globalThis.localStorage.getItem(stateStore.key+'.drive-head');}catch{return null;}},
+ rememberHead:id=>{try{if(stateStore!==guestStore)globalThis.localStorage.setItem(stateStore.key+'.drive-head',id);}catch{/* Sync still works without local metadata. */}},
+ readPause:()=>stateStore===guestStore?null:stateStore.read().state._hexlogDrivePause??null,
+ releasePause:marker=>commit(n=>{if(n._hexlogDrivePause!==marker)throw Error('La pausa cambió en otra pestaña.');delete n._hexlogDrivePause;},{skipSync:true,onError:()=>{}}),
+ guestLegacyCounts:legacyTransferCounts,
+ offerGuestTransfer:resumed=>{
+  try{
+   const key=stateStore.key+'.guest-transfer-v1';
+   if(globalThis.localStorage.getItem(key)==='seen'&&resumed)return false;
+   globalThis.localStorage.setItem(key,'seen');return true;
+  }catch{return !resumed;}
+ },
+ copySelected:(ids,guestRaw,legacy=[])=>commit(n=>{
+  const snapshot=guestStore.read();
+  if(snapshot.raw!==guestRaw)throw Error('La libreta de invitado cambió. Vuelve a abrir la lista.');
+  if(!ids.length&&!legacy.length)throw Error('Marca al menos una ficha o sección.');
+  if(ids.length)copyGuestProjects(n,snapshot.state,ids);
+  if(legacy.length)copyLegacyAccountRows(n,snapshot.state,legacy);
+ },{undo:true,onError:message=>{throw Error(message);}}),
+ copyLegacy:(keys,guestRaw)=>commit(n=>{
+  const snapshot=guestStore.read();
+  if(snapshot.raw!==guestRaw)throw Error('La libreta de invitado cambió. Vuelve a abrir la lista.');
+  copyLegacyAccountRows(n,snapshot.state,keys);
+ },{undo:true,onError:message=>{throw Error(message);}}),
+ saveCloud:(apply,expectedRaw)=>commit(apply,{expectedRaw,undo:true,skipSync:true,onError:message=>{throw Error(message);}}),
+ download:(text,name)=>downloadLocalBackup(text,name),
+ onConnectError:notice,
+ onConnectionChange:()=>{
+  paintProjectQuota();
+  if(accountOnlyRoutes.has(route)&&!drivePanel.connected())renderAccountGate();
+ }
+});
+document.addEventListener('click',e=>{
+ const action=e.target.closest('[data-drive]');
+ if(action&&!action.disabled)drivePanel.action(action.dataset.drive).catch(error=>notice(error.message));
+});
 const liveBrowser=location.protocol!=='file:';
 function warStatusLabel(){
  const en=uiLanguage()==='en';
@@ -141,7 +234,7 @@ async function applyFollowingWar(){
   await commit(n=>{
    if(!followsWar||able.snapshot().war!==confirmed)throw Error('Changed war preference');
    switchProfile(n,n.faction,confirmed);
-  },{expectedRaw:storageRaw,onError:()=>{}});
+  },{skipSync:true,expectedRaw:storageRaw,onError:()=>{}});
  }finally{warApplying=false;paintWarStatus();}
 }
 function refreshFollowingWar(){
@@ -167,6 +260,45 @@ document.addEventListener('visibilitychange',refreshFollowingWar);
 document.addEventListener('close',()=>setTimeout(refreshFollowingWar,0),true);
 document.addEventListener('focusout',()=>{if(followsWar&&able.snapshot().war!==state.war)setTimeout(refreshFollowingWar,0);});
 if(liveBrowser)globalThis.setInterval(refreshFollowingWar,WAR_REFRESH_MS);
+let driveRefreshTimer;
+function queueDriveRefresh(){
+ if(!liveBrowser||document.hidden)return;
+ clearTimeout(driveRefreshTimer);
+ driveRefreshTimer=setTimeout(()=>{
+  if(!document.hidden){drivePanel.restoreTab();drivePanel.refreshVisible();}
+ },200);
+}
+window.addEventListener('online',()=>{drivePanel.schedule();queueDriveRefresh();});
+window.addEventListener('focus',queueDriveRefresh);
+window.addEventListener('pageshow',queueDriveRefresh);
+document.addEventListener('visibilitychange',queueDriveRefresh);
+document.addEventListener('focusout',e=>{if(e.target.matches?.('input,textarea,select,[contenteditable="true"]'))queueDriveRefresh();});
+document.addEventListener('close',queueDriveRefresh,true);
+if(liveBrowser)globalThis.setInterval(queueDriveRefresh,8000);
+const accountButton=document.querySelector('#hx-account');
+const accountMenu=document.querySelector('#hx-account-menu');
+function focusDrivePanel(){
+ const panel=document.querySelector('#hx-drive-panel');
+ if(panel){panel.focus({preventScroll:true});panel.scrollIntoView({block:'start'});}
+}
+function openAccountSettings(){
+ accountMenu.open=false;
+ if(route==='settings'){drawer(false);focusDrivePanel();return;}
+ window.addEventListener('hashchange',focusDrivePanel,{once:true});setRoute('settings');
+}
+document.querySelector('#hx-account-settings').onclick=openAccountSettings;
+document.addEventListener('pointerdown',e=>{if(accountMenu.open&&!accountMenu.contains(e.target))accountMenu.open=false;});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&accountMenu.open){e.stopImmediatePropagation();accountMenu.open=false;accountMenu.querySelector('summary').focus();}
+});
+accountButton.onclick=()=>{
+ accountMenu.open=false;
+ const {mode}=drivePanel.accountStatus();
+ if(drivePanel.enabled&&['local','expired'].includes(mode)){
+  drivePanel.action('begin').catch(error=>notice(error.message));return;
+ }
+ openAccountSettings();
+};
 function setRoute(next){if(!Object.hasOwn(labels,next))next='projects';if(location.hash===`#${next}`){route=next;render()}else location.hash=next}
 function drawer(show){document.body.classList.toggle('drawer',show);document.querySelector('#veil').hidden=!show;menu.setAttribute('aria-expanded',String(show));menu.setAttribute('aria-label',t(show?'nav.close':'nav.open'));if(show)nav.querySelector('[aria-current]')?.focus()}
 menu.onclick=()=>drawer(!document.body.classList.contains('drawer'));
@@ -175,10 +307,10 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.class
 const noticeRoutes=new Set(['privacy','credits']);
 function routeFromLocation(){
  const requested=location.hash.slice(1);
- if(['ideas','diary','stock'].includes(requested))history.replaceState(null,'','#projects');
+ if(!IDEAS_ENABLED&&requested==='ideas')history.replaceState(null,'','#projects');
  return Object.hasOwn(labels,requested)||noticeRoutes.has(requested)?requested:'projects';
 }
-window.addEventListener('hashchange',()=>{const previous=route;route=routeFromLocation();if(route==='calc'&&previous!==route)calc.tab='direct';drawer(false);render();main.focus({preventScroll:true});window.scrollTo(0,0)});
+window.addEventListener('hashchange',()=>{const previous=route;route=routeFromLocation();if(route==='calc'&&previous!==route)calc.tab='direct';drawer(false);render();main.focus({preventScroll:true});window.scrollTo(0,0);queueDriveRefresh()});
 const allowed=(p,f=state.faction)=>p.faction===f||p.faction==='common';
 const viewFaction=()=>other?(state.faction==='colonial'?'warden':'colonial'):state.faction;
 const picked=(v,k)=>String(v)===String(k)?' selected':'';
@@ -202,22 +334,35 @@ function bagTable(bag,withCargo=false,uses={}){const rows=Object.entries(bag).fi
 }
 function safePlan(items,choices,stock,production={},options={}){return plan(items,choices,Object.fromEntries(Object.entries(stock||{}).filter(([k])=>Object.hasOwn(materials,k))),production,options)}
 function makeProject(name,fields={}){return {id:id(),name,war:state.war,faction:state.faction,items:{},choices:{},target:{},materials:{},tasks:[],done:false,version:catalogMeta.version,...fields}}
+const GUEST_PROJECT_LIMIT=3;
 function projectQuota(book=state){
+ const signedIn=drivePanel.connected();
+ const limit=signedIn?PROJECT_CREATE_LIMIT:GUEST_PROJECT_LIMIT;
  const active=book.projects.filter(project=>!project.done).length;
- return {limit:PROJECT_CREATE_LIMIT,active,full:active>=PROJECT_CREATE_LIMIT};
+ return {signedIn,limit,active,full:active>=limit};
 }
-function projectQuotaLabel({active,limit}){
- return active+' '+ui(active===1?'activo':'activos')+' · '+ui('Límite: {limit}',{limit});
+function projectLoginBonus({signedIn,limit}){
+ return !signedIn&&drivePanel.enabled?ui('+{count} si inicias sesión',{count:PROJECT_CREATE_LIMIT-limit}):'';
 }
-function projectQuotaMessage({active,limit}){
- return ui('Ya tienes {count} proyectos activos. ',{count:active})+ui('Límite: {limit}',{limit})+'.'+ui(' Puedes seguir editándolos o marcar uno como terminado para hacer sitio.');
+function projectQuotaLabel(q){
+ const {active,limit}=q, bonus=projectLoginBonus(q);
+ return active+' '+ui(active===1?'activo':'activos')+' · '+ui('Límite: {limit}',{limit})+(bonus?' · '+bonus:'');
+}
+function paintProjectQuota(){
+ const label=main.querySelector('[data-project-quota]');
+ if(label)label.textContent=projectQuotaLabel(projectQuota());
+}
+function projectQuotaMessage(q){
+ const {active,limit}=q, bonus=projectLoginBonus(q);
+ return ui('Ya tienes {count} proyectos activos. ',{count:active})+ui('Límite: {limit}',{limit})+(bonus?' ('+bonus+ui(' con Google).'):'.')+ui(' Puedes seguir editándolos o marcar uno como terminado para hacer sitio.');
 }
 function checkProjectSpace(){
  const q=projectQuota();
  if(!q.full)return true;
+ const offer=!q.signedIn&&drivePanel.enabled?button(ui("Iniciar sesión con Google"),'project-limit-login','primary'):'';
  document.querySelector('dialog')?.remove();
  const d=document.createElement('dialog');
- d.innerHTML=("<h2>"+ui("Límite de proyectos activos")+"</h2><p>")+esc(projectQuotaMessage(q))+'</p><div class="actions">'+button(ui("Cerrar"),'close-dialog','subtle')+'</div>';
+ d.innerHTML=("<h2>"+ui("Límite de proyectos activos")+"</h2><p>")+esc(projectQuotaMessage(q))+'</p><div class="actions">'+offer+button(ui("Cerrar"),'close-dialog','subtle')+'</div>';
  d.setAttribute('aria-label',ui("Límite de proyectos activos"));
  document.body.append(d);d.showModal();return false;
 }
@@ -479,25 +624,103 @@ function renderProjects(){
  main.innerHTML=head(t('nav.projects'),ui("Organiza tus objetivos de farmeo y de fabricación. Los proyectos se conservan hasta que los elimines."))+
  `<div class="row" style="margin-bottom:.75rem"><div class="actions" style="margin:0">${button(ui("Nuevo objetivo de farmeo"),'new-goal','primary')}${button(ui("Nuevo proyecto de fabricación"),'new-build')}${lastUndo?button(ui("Deshacer último cambio"),'undo','subtle'):''}</div><small class="badge" data-project-quota>${projectQuotaLabel(projectQuota())}</small></div><div class="project-select">${choices}</div>`+
  (!p?`<section class="panel"><h2>${ui("Aún no tienes proyectos")}</h2><p>${ui("Crea un objetivo de farmeo o un proyecto de fabricación para seguir tu progreso.")}</p></section>`:
- `<section class="panel project-title"><div class="row"><div><h2>${projectName(p)}</h2>${Object.keys(p.items).length===1&&productRole(Object.keys(p.items)[0])?`<small>${esc(productRole(Object.keys(p.items)[0]).split(' · ').map(piece=>ui(piece)).join(' · '))}</small>`:''} </div><span class="badge">${p.demo?ui("Demo aislada"):`${esc(t('war.number',{number:p.war}))} · ${esc(factionName(p.faction))}${p.done?ui(" · Terminado"):''}`}</span></div></section><div class="layout project-layout"><div class="stack project-work">${shipPanel}${farmPanel}${routePlan}${productionPanel}</div><div class="stack project-aside"><section class="panel project-tasks"><h2>${ui("Tareas")}</h2>${tasks||("<p class=\"muted\">"+(uiLanguage()==='en'?"Add tasks such as picking up Heavy Oil.":"Añade tareas como recoger Heavy Oil.")+"</p>")}<form class="actions" data-form="task"><input name="text" maxlength="110" required placeholder="${ui("Nueva tarea")}" aria-label="${ui("Nueva tarea")}"><button>${ui("Añadir")}</button></form></section><section class="panel project-meta"><h2>${ui("Este proyecto")}</h2><small>${p.version?`${ui('Catálogo ')}${esc(p.version)} · `:''}${factionName(p.faction)}${p.demo?ui(" · ejemplo, no es una receta real"):''}</small>
+ `<section class="panel project-title"><div class="row"><div><h2>${projectName(p)}</h2>${Object.keys(p.items).length===1&&productRole(Object.keys(p.items)[0])?`<small>${esc(productRole(Object.keys(p.items)[0]).split(' · ').map(piece=>ui(piece)).join(' · '))}</small>`:''} </div><span class="badge">${p.demo?ui("Demo aislada"):`${esc(t('war.number',{number:p.war}))} · ${esc(factionName(p.faction))}${p.done?ui(" · Terminado"):''}`}</span></div></section><div class="layout project-layout"><div class="stack project-work">${shipPanel}${farmPanel}${routePlan}${productionPanel}</div><div class="stack project-aside"><section class="panel project-tasks"><h2>${ui("Tareas")}</h2>${tasks||("<p class=\"muted\">"+ui("Añade tareas como recoger Heavy Oil o renovar el depósito.")+"</p>")}<form class="actions" data-form="task"><input name="text" maxlength="110" required placeholder="${ui("Nueva tarea")}" aria-label="${ui("Nueva tarea")}"><button>${ui("Añadir")}</button></form></section><section class="panel project-meta"><h2>${ui("Este proyecto")}</h2><small>${p.version?`${ui('Catálogo ')}${esc(p.version)} · `:''}${factionName(p.faction)}${p.demo?ui(" · ejemplo, no es una receta real"):''}</small>
  ${p.done?'<p class="muted project-done">'+(farm?ui("Objetivo terminado."):ui("Marcado como construido."))+'</p>':''}
  <div class="actions project-controls">${!p.done&&!p.demo?(farm?button(ui("Marcar objetivo como terminado"),'finish-farm'):button(ui("Marcar como construido"),'finish','primary')):''}${button(ui("Eliminar proyecto"),'delete-project','danger')}</div>${queue.length?`<details class="project-refined"><summary>${ui('Órdenes ya registradas')} (${queue.length})</summary><p class="muted">${ui("Recoge cada orden cuando tengas el material listo para añadirlo al proyecto.")}</p>${queue.map(q=>`<div class="row line"><span>${materialName(q.material)} × ${fmt(q.amount)}</span>${button(ui("Recoger"),'claim','',`data-k="${esc(q.id)}"`)}</div>`).join('')}</details>`:''}</section></div></div>`);
  mountMaterialPickers(main);
+}
+function renderDiary(){
+ renderExtras('diary',main,state,commit,notice);
+ const heading=main.querySelector('.hx-extras h1');
+ if(!heading)return;
+ const badge=document.createElement('span');
+ badge.className='badge diary-loads';
+ const total=containerCount(state);
+ badge.textContent=`${fmt(total)} ${ui(total===1?'contenedor registrado':'contenedores registrados')} · ABLE${ui(' · Guerra ')}${state.war}`;
+ badge.title=ui('Recuento en este navegador de las cargas completas añadidas con el botón +1 de Proyectos para esta guerra.');
+ heading.after(badge);
+}
+const ideaSearchTokens=text=>String(text??'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim().split(/\s+/).filter(Boolean);
+const ideaStatus={ready:'Listo para construir',processing:'Puedes construir tras procesar',unconfirmed:'Materiales suficientes · acceso por confirmar',missing:'Faltan materiales',unverified:'Coste del vehículo base sin verificar'};
+function renderIdeas(){
+ const budget=ideaBudget(), stock=Object.entries(budget.materials);
+ const cards=suggestIdeas(state.faction,budget,state);
+ const words=ideaSearchTokens(budget.query);
+ const matched=words.length?cards.filter(({key,product})=>{const label=catalogPickerLabel(key,product); const haystack=ideaSearchTokens([key,product.name,label.title,label.role,label.ammo,product.site].join(' ')).join(' ');return words.every(word=>haystack.includes(word));}):cards;
+ const empty=!stock.length?'Añade lo que tienes a mano para ver recetas de tu facción.':budget.showNear?'Ninguna receta usa los materiales indicados.':'No alcanza para una receta completa con la ruta inicial. Activa «Mostrar también opciones con faltantes» para ver alternativas.';
+ const rows=stock.map(([k,n])=>`<li><div><strong>${materialName(k)}</strong><small>${countText(k,n)}${materials[k].canister&&n%materials[k].canister===0?` · ${fmt(n/materials[k].canister)} bid.`:''}</small></div><div class="idea-stock-actions">${button('Editar','idea-edit','subtle',`data-k="${esc(k)}" aria-label="Editar ${esc(mat(k))}"`)}${button(ui("Quitar"),'idea-remove','subtle',`data-k="${esc(k)}" aria-label="Quitar ${esc(mat(k))}"`)}</div></li>`).join('');
+ const cardHtml=matched.slice(0,budget.visible).map(({key,product,bill,status,missing,missingSites,missingTech})=>{
+  const label=catalogPickerLabel(key,product), result=bill.products[0];
+  return `<article class="card idea-card"><span class="badge${status==='ready'?'':' muted'}">${esc(ideaStatus[status])}</span><h3>${inlineItemName(label.title,label.canonical)}</h3>
+   <p class="muted">${inlineSiteName(result.site)} · ${fmt(result.produced)} ${esc(result.unit||'ud.')}${label.ammo?` · ${esc(label.ammo)}`:''}</p>
+   ${status==='unconfirmed'&&bill.steps.some(step=>!step.kind)?'<small>Antes hay que procesar parte de los materiales.</small>':''}
+   ${product.baseVehicle?`<small>Incluye el coste del vehículo base cuando está verificado: ${esc(chassisLabel(key))}.</small>`:''}
+   ${missing.length?`<details class="idea-missing"><summary>Faltantes (${missing.length})</summary>${bagTable(bill.missing,true)}</details>`:''}
+   ${status!=='missing'&&status!=='unverified'&&(missingSites.length||missingTech.length)?`<details class="idea-missing"><summary>Qué falta confirmar</summary><ul>${missingSites.map(site=>`<li>Acceso: ${inlineSiteName(site)}</li>`).join('')}${missingTech.map(tech=>`<li>Investigación: ${esc(tech)}</li>`).join('')}</ul></details>`:''}
+   ${button('Abrir cálculo','idea','subtle',`data-k="${esc(key)}" aria-label="Abrir cálculo de ${esc(label.canonical)}"`)}</article>`;
+ }).join('');
+ main.innerHTML=head('Qué puedo construir','Prueba con los materiales que tienes a mano, sin llevar un inventario.')+
+ `<div class="idea-layout"><section class="panel idea-input"><h2>Materiales de prueba</h2><p class="muted">Solo duran en esta sesión de la pestaña. No se leen ni cambian tus depósitos o proyectos.</p>
+ <div class="actions">${button('Añadir material','idea-edit','primary')}${stock.length?button(ui("Vaciar lista"),'idea-clear','subtle'):''}</div>${rows?`<ul class="idea-stock">${rows}</ul>`:'<p class="empty">Todavía no has anotado materiales.</p>'}</section>
+ <section class="panel idea-results"><h2>Ideas para ${esc(factionName(state.faction))}</h2><p class="muted">Cada idea usa la misma lista por separado y la ruta inicial de su receta. Confirma los edificios y desbloqueos en ${link('Ajustes','settings')}.</p>
+ <label class="check line"><input type="checkbox" data-change="idea-near"${budget.showNear?' checked':''}>Mostrar también opciones con faltantes</label>
+ <form class="idea-search actions" data-form="idea-search"><label class="sr-only" for="idea-search">Buscar en las ideas</label><input id="idea-search" name="query" type="search" maxlength="80" placeholder="Nombre, tipo o edificio…" value="${esc(budget.query||'')}"><button type="submit">Buscar</button>${budget.query?button('Limpiar búsqueda','idea-search-clear','subtle'):''}</form>
+ <p class="muted" aria-live="polite">${matched.length?fmt(matched.length)+' '+(matched.length===1?'opción':'opciones')+' · '+fmt(Math.min(matched.length,budget.visible))+' en pantalla':esc(budget.query&&stock.length?'No hay ideas que coincidan con esa búsqueda y este filtro.':empty)}</p>
+ <div class="idea-grid">${cardHtml}</div>${matched.length>budget.visible?button('Ver más opciones','idea-more','subtle'):''}</section></div>`;
+}
+function ideaMaterialFields(form,key){
+ const m=materials[key], units=form.querySelector('[data-idea-units]');
+ form.elements.amount.value=ideaBudget().materials[key]??'';
+ units.hidden=!m.canister;
+ units.querySelector('select').disabled=!m.canister;
+ units.querySelector('select').innerHTML=`<option value="native">${ui("Litros")}</option>${m.canister?`<option value="canister">Bidones de ${fmt(m.canister)} L</option>`:''}`;
+ form.querySelector('[data-idea-quantity]').textContent=m.unit==='L'?ui("Cantidad"):'Cantidad en unidades';
+}
+function openIdeaMaterial(key){
+ const chosen=Object.hasOwn(materials,key)?key:'salvage';
+ const groups=new Map();
+ for(const [k,m] of Object.entries(materials)){const label=m.group||'Materiales';if(!groups.has(label))groups.set(label,[]);groups.get(label).push(k);}
+ const dlg=dialog(key?'Editar material':'Añadir material','idea-material',`<div class="field"><label id="idea-material-label" for="idea-material">${ui("Material")}</label>
+ <select id="idea-material" name="material" data-material-picker data-change="idea-material">${[...groups].map(([label,keys])=>`<optgroup label="${esc(label)}">${pickerOptions(keys,chosen,true)}</optgroup>`).join('')}</select></div>
+ <div class="fields"><label class="field"><span data-idea-quantity>${ui("Cantidad")}</span><input name="amount" type="number" min="0" max="100000000" inputmode="numeric" required></label>
+ <label class="field" data-idea-units hidden><span>${ui("Unidad")}</span><select name="inputUnit"></select></label></div><small>La cantidad que pongas sustituye a la anterior de ese material. Pon 0 para quitarlo.</small>`,'Guardar cantidad');
+ dlg.ideaScope=ideaBudget();
+ const form=dlg.querySelector('form');
+ ideaMaterialFields(form,chosen);mountMaterialPickers(dlg);
+}
+function sendIdeaToCalculator(key,replace=false){
+ try{
+  calc=openIdeaCalculation(calcDrafts,state.faction,key,{replace});other=false;closeDialog();return setRoute('calc');
+ }catch(error){notice(error.message);}
 }
 function renderSettings(){
  const en=uiLanguage()==='en';
  const manual=followsWar?'':`<form data-form="war" class="actions"><input name="war" inputmode="numeric" pattern="[0-9]{1,6}" maxlength="6" required value="${esc(state.war)}" aria-label="${ui("Número de guerra")}"><button>${ui("Guardar guerra")}</button></form>`;
  const follow=`<label class="check line"><input type="checkbox" data-change="follow-war"${followsWar?' checked':''}> ${en?'Follow the current war':'Seguir la guerra actual'}</label><p class="muted" data-war-follow-status role="status">${esc(warStatusLabel())}</p>${manual}`;
- main.innerHTML=head(ui("Ajustes"),(uiLanguage()==='en'?"Set your war and manage backups.":"Configura tu guerra y las copias de seguridad."))+`<div class="settings-grid"><section class="panel"><h2>${ui("Guerra activa")}</h2><p><strong>${esc(t('war.number',{number:state.war}))}</strong></p>${follow}<small>${uiLanguage()==='en'?'Projects keep the war they were created in.':'Los proyectos conservan la guerra en la que se crearon.'}</small></section><section class="panel"><h2>${ui("Copia de seguridad")}</h2><p>${(uiLanguage()==='en'?"The JSON backup includes projects, your war settings and map pins. It does not include calculations or map layers.":"La copia JSON incluye proyectos y datos de la libreta, como tu guerra y las chinchetas. No incluye los cálculos ni las capas del mapa.")}</p><div class="actions">${button(ui("Exportar JSON"),'export','primary')}${button(ui("Importar JSON"),'choose-import')}</div><input hidden type="file" accept=".json,application/json" id="import"></section><section class="panel"><h2>${ui("Catálogo")} ${esc(catalogMeta.version)}</h2><p>${esc(ui(catalogMeta.scope))}</p><details><summary>${ui("Fuentes de las recetas")}</summary><ul>${[...new Set([...catalogMeta.sources,...roleSources])].map(s=>`<li><a href="${esc(s)}" target="_blank" rel="noopener">${esc(decodeURIComponent(s.split('/').pop()).replaceAll('_',' '))}</a></li>`).join('')}</ul></details><small>${ui("HEXLOG es un proyecto no oficial sin anuncios. No necesitas una cuenta de HEXLOG.")}</small>${siteArtCredits()}</section></div>`;
+ main.innerHTML=head(ui("Ajustes"),ui("Configura tu guerra, tu cuenta y las copias de seguridad."))+`<div class="settings-grid"><section class="panel"><h2>${ui("Guerra activa")}</h2><p><strong>${esc(t('war.number',{number:state.war}))}</strong></p>${follow}<small>${uiLanguage()==='en'?'Projects keep the war they were created in.':'Los proyectos conservan la guerra en la que se crearon.'}</small></section><section class="panel"><h2>${ui("Copia de seguridad")}</h2><p>${ui("La copia JSON incluye proyectos y datos de la libreta, como tu guerra y las chinchetas. No incluye los cálculos, las capas del mapa, los depósitos, sus códigos privados ni el Diario de guerra. Con una cuenta, los depósitos y el Diario de guerra se sincronizan con Drive, salvo los códigos privados.")}</p><div class="actions">${button(ui("Exportar JSON"),'export','primary')}${button(ui("Importar JSON"),'choose-import')}</div><input hidden type="file" accept=".json,application/json" id="import"></section><div id="hx-drive-panel" tabindex="-1">${drivePanel.html()}</div><section class="panel"><h2>${ui("Catálogo")} ${esc(catalogMeta.version)}</h2><p>${esc(ui(catalogMeta.scope))}</p><details><summary>${ui("Fuentes de las recetas")}</summary><ul>${[...new Set([...catalogMeta.sources,...roleSources])].map(s=>`<li><a href="${esc(s)}" target="_blank" rel="noopener">${esc(decodeURIComponent(s.split('/').pop()).replaceAll('_',' '))}</a></li>`).join('')}</ul></details><small>${ui("HEXLOG es un proyecto no oficial sin anuncios. No necesitas una cuenta de HEXLOG.")}</small>${siteArtCredits()}</section></div>`;
+}
+function renderAccountGate(){
+ if(drivePanel.accountStatus().mode==='temporary'){
+  const en=uiLanguage()==='en';
+  const canPreview=drivePanel.temporaryPreviewAvailable();
+  const title=en?'You’re in read-only mode':'Estás en modo solo lectura';
+  const detail=canPreview?(en?'You can view your Drive backup without saving it on this device.':'Puedes consultar tu copia de Drive sin guardarla en este dispositivo.'):
+   (en?'There is no single Drive backup available to preview.':'No hay una copia única de Drive disponible para consultar.');
+  const view=canPreview?'<button type="button" class="primary" data-drive="preview">'+esc(en?'Open temporary view':'Abrir vista temporal')+'</button>':'';
+  main.innerHTML='<section class="account-gate" aria-labelledby="account-gate-title"><h1 id="account-gate-title">'+esc(title)+'</h1><p class="muted">'+esc(detail)+'</p>'+view+'</section>';
+  return;
+ }
+ main.innerHTML='<section class="account-gate" aria-labelledby="account-gate-title"><h1 id="account-gate-title">'+esc(t('account.gate.'+route))+'</h1>'+button(t('account.signIn'),'account-gate','primary')+'</section>';
 }
 function render(){
  shellLanguage();
+ drivePanel.paintAccount();
  document.documentElement.dataset.faction=state.faction;
  document.querySelector('#faction').value=state.faction;
  document.querySelector('#mobile-faction').textContent=factionName(state.faction);
  nav.innerHTML=Object.entries(labels).map(([k,icon])=>`<a href="#${k}"${k===route?' aria-current="page"':''}><span class="navicon" aria-hidden="true">${icon}</span>${esc(t('nav.'+k))}</a>`).join('');
  try{
- if(noticeRoutes.has(route))main.innerHTML=renderNotice(route,uiLanguage());else if(route==='calc')renderCalc();else if(route==='settings')renderSettings();else if(route==='map')renderExtras(route,main,state,commit,notice);else renderProjects();
+ if(noticeRoutes.has(route))main.innerHTML=renderNotice(route,uiLanguage());else if(accountOnlyRoutes.has(route)&&!drivePanel.connected())renderAccountGate();else if(route==='calc')renderCalc();else if(route==='stock')renderDepots(main,state,commit,notice,stateStore.scope);else if(IDEAS_ENABLED&&route==='ideas')renderIdeas();else if(route==='settings')renderSettings();else if(route==='diary')renderDiary();else if(route==='map')renderExtras(route,main,state,commit,notice);else renderProjects();
  main.lang=uiLanguage();
  }catch(e){main.innerHTML=head(ui("No se pudo abrir esta vista"),e.message)+("<p>"+ui("Abre Ajustes para exportar una copia de tus datos.")+"</p>");console.error(e)}
  if(loadError){notice(loadError);loadError=''}
@@ -546,6 +769,7 @@ document.addEventListener('click',async e=>{
   render();return;
  }
  if(a==='close-dialog')return closeDialog();
+ if(a==='project-limit-login'||a==='account-gate'){closeDialog();return drivePanel.action('begin');}
  if(a==='undo')return undo();
  if(a==='calc-browse'&&route==='calc'){
   other=!other;calc=calcDrafts.forFaction(viewFaction());render();
@@ -555,6 +779,23 @@ document.addEventListener('click',async e=>{
  if(a==='calc-add')return openCalcAdd();
  if(a==='calc-tab'){calc.tab=k==='direct'?'direct':'raw';render();return}
  if(a==='remove-item'){calc.lines=calc.lines.filter(line=>line.id!==k);calc.expanded.delete(k);if(!calc.lines.length)calc=calcDrafts.reset(viewFaction());render();return}
+ if(a==='idea-edit')return openIdeaMaterial(k);
+ if(a==='idea-remove'){setIdeaMaterial(ideaBudget(),k,0);render();main.querySelector('[data-action="idea-edit"]')?.focus();return;}
+ if(a==='idea-clear'){ideaBudget().materials=Object.create(null);ideaBudget().visible=12;render();main.querySelector('[data-action="idea-edit"]')?.focus();return;}
+ if(a==='idea-search-clear'){ideaBudget().query='';ideaBudget().visible=12;render();main.querySelector('#idea-search')?.focus();return;}
+ if(a==='idea-more'){const previous=ideaBudget().visible;ideaBudget().visible+=12;render();main.querySelectorAll('.idea-card [data-action="idea"]')[previous]?.focus();return;}
+ if(a==='idea'){
+  const draft=calcDrafts.forFaction(state.faction);
+  if(!draft.lines.length)return sendIdeaToCalculator(k);
+  const dlg=dialog('Abrir en la calculadora','idea-calculation',`<p>Tu calculadora ya tiene una operación. Puedes añadir ${esc(catalogPickerLabel(k,products[k]).canonical)} a la lista sin perder nada.</p>${button('Sustituir toda la operación…','idea-replace','subtle')}`,'Añadir a mi operación');
+  dlg.ideaChoice={key:k,faction:state.faction,draft};
+  return;
+ }
+ if(a==='idea-replace'){
+  const prev=b.closest('dialog')?.ideaChoice;if(!prev)return;
+  const dlg=dialog('Sustituir toda la operación','idea-replace-confirm','<p>Se quitarán los ítems y las rutas de la operación actual. Tus proyectos guardados no cambian.</p>','Sustituir operación');
+  dlg.ideaChoice=prev;return;
+ }
  if(a==='save-project'){
   if(other||!calc.lines.length||!checkProjectSpace())return;
   const n=calc.lines.length, first=products[calc.lines[0].productId].name;
@@ -589,8 +830,8 @@ document.addEventListener('click',async e=>{
  if(a==='claim'&&p){
   if(await commit(next=>{const q=next.queue.find(q=>q.id===k&&q.projectId===p.id);if(!q)throw Error('Orden no encontrada.');const found=next.projects.find(project=>project.id===p.id);recordProjectMaterial(found,q.material,q.amount);next.queue=next.queue.filter(v=>v.id!==k)},{undo:true}))notice('Producción recogida en la fac.');return;
  }
- if(a==='finish-farm'&&p&&!p.done&&!p.demo&&!Object.keys(p.items).length)return confirmProject(p,ui("Terminar objetivo de farmeo"),'finish-farm',("<p>"+(uiLanguage()==='en'?"Your goal and its progress stay in the list, but it no longer counts as active.":"El objetivo y lo anotado se quedan en la lista, pero deja de contar como activo.")+"</p>"),ui("Marcar como terminado"));
- if(a==='finish'&&p&&!p.done)return confirmProject(p,ui("Marcar como construido"),'finish','<p>'+ui('Los materiales quedan en la ficha.')+'</p>',ui("Confirmar"));
+ if(a==='finish-farm'&&p&&!p.done&&!p.demo&&!Object.keys(p.items).length)return confirmProject(p,ui("Terminar objetivo de farmeo"),'finish-farm',("<p>"+ui("El objetivo y lo anotado se quedan en la lista, pero deja de contar como activo. Terminarlo no añade una fabricación al diario.")+"</p>"),ui("Marcar como terminado"));
+ if(a==='finish'&&p&&!p.done)return confirmProject(p,ui("Marcar como construido"),'finish','<p>'+(drivePanel.connected()?ui("Se anotará la fabricación en el diario de guerra. "):ui("Sin una cuenta, la ficha se cierra sin anotar la fabricación en el diario. "))+ui('Los materiales quedan en la ficha.')+'</p>',ui("Confirmar"));
  if(a==='export'){
   try{
    const fresh=stateStore.read().state;
@@ -633,9 +874,11 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',async e=>{
  const el=e.target,{change:c,k}=el.dataset;
  if(el.id==='import'&&el.files?.[0]){
-  try{const target=stateStore;const file=el.files[0];if(file.size>5*1024*1024)throw Error('La copia supera 5 MB.');const imported=validate(JSON.parse(await file.text()));const expectedRaw=target.raw();const d=dialog(ui('Importar copia'),'import',`<p>${(uiLanguage()==='en'?"This replaces the data in this browser. To keep your current projects and settings, cancel and export a backup first.":"Se sustituirán los datos de este navegador. Si quieres conservar tus proyectos y ajustes actuales, cancela y exporta una copia primero.")}</p>`,ui('Importar solo aquí'));d.imported=imported;d.expectedImportRaw=expectedRaw;}
+  try{const target=stateStore;const file=el.files[0];if(file.size>5*1024*1024)throw Error('La copia supera 5 MB.');const imported=validate(JSON.parse(await file.text()));guardWorkspace(target);const expectedRaw=target.raw();const where=target===guestStore?'la libreta de invitado':'la libreta local de esta cuenta';const d=dialog(ui('Importar copia'),'import',`<p>${ui('Se sustituirán los datos de {where}.',{where:ui(where)})} ${ui(target===guestStore?'Los cambios solo se guardarán en este navegador. ':'La sincronización con Google Drive se pausará. ')}${ui('Los depósitos y el Diario de guerra no cambiarán. Si quieres conservar tus proyectos y ajustes actuales, cancela y exporta una copia primero.')}</p>`,ui('Importar solo aquí'));d.imported=imported;d.expectedImportRaw=expectedRaw;d.importWorkspace=target;}
   catch(error){notice(error instanceof SyntaxError?'No se pudo leer el archivo. Elige un JSON exportado desde HEXLOG.':error.message||'No se pudo leer la copia.')}finally{el.value=''}return;
  }
+ if(c==='idea-material'){ideaMaterialFields(el.form,el.value);return;}
+ if(c==='idea-near'){ideaBudget().showNear=el.checked;ideaBudget().visible=12;render();main.querySelector('[data-change="idea-near"]')?.focus();return;}
  if(c==='project-chassis'){
   const include=el.value==='include';
   return commit(next=>{
@@ -674,6 +917,19 @@ document.addEventListener('submit',async e=>{
  const form=e.target,a=form.dataset.form;if(!a)return;e.preventDefault();
  const f=new FormData(form),p=current();
  try{
+  if(a==='idea-search'){
+   ideaBudget().query=String(f.get('query')??'').trim().slice(0,80);ideaBudget().visible=12;render();main.querySelector('#idea-search')?.focus();return;
+  }
+  if(a==='idea-material'){
+   if(form.closest('dialog')?.ideaScope!==ideaBudget())throw Error('Cambió la guerra o la facción. Vuelve a abrir la lista.');
+   setIdeaMaterial(ideaBudget(),String(f.get('material')),f.get('amount'),f.get('inputUnit')||'native');
+   closeDialog();render();main.querySelector('[data-action="idea-edit"]')?.focus();return;
+  }
+  if(a==='idea-calculation'||a==='idea-replace-confirm'){
+   const choice=form.closest('dialog')?.ideaChoice;
+   if(!choice||choice.faction!==state.faction||choice.draft!==calcDrafts.forFaction(state.faction))throw Error('La calculadora cambió. Vuelve a abrir la receta.');
+   return sendIdeaToCalculator(choice.key,a==='idea-replace-confirm');
+  }
   if(a==='add-item'){
    const k=String(f.get('product')),pack=Number(f.get('pack')||1),p=products[k];
    if(!k||form.closest('dialog')?.calcPicker?.value!==k)throw Error('Selecciona un ítem de la lista.');
@@ -754,13 +1010,16 @@ document.addEventListener('submit',async e=>{
     if(!project||project.done)throw Error('Ya se registró este proyecto.');
     if(n.queue.some(q=>q.projectId===project.id))throw Error('Para terminar este proyecto, recoge antes las órdenes pendientes en «Este proyecto».');
     project.done=true;
-   },{undo:true})){closeDialog();notice('Proyecto marcado como construido.')}return;
+    const produced=new Map();
+    for(const {id:k,produced:quantity} of projectData(project).products)produced.set(k,(produced.get(k)||0)+quantity);
+    if(stateStore!==guestStore)for(const [k,quantity] of produced)n.diary.push({id:id(),war:project.war,name:catalogPickerLabel(k,products[k]).canonical,quantity,type:'built',notes:'Desde Proyectos',at:new Date().toISOString()});
+   },{undo:true})){closeDialog();notice(stateStore===guestStore?'Proyecto marcado como construido.':'Construcción guardada en el diario.')}return;
   }
   if(a==='war'){
    if(followsWar)return;
    const war=String(f.get('war')??'').trim();
    if(!/^[1-9][0-9]{0,5}$/.test(war))throw Error(ui('Introduce un número de guerra válido.'));
-   return commit(n=>{switchProfile(n,n.faction,war)});
+   return commit(n=>{switchProfile(n,n.faction,war)},{skipSync:true});
   }
   if(a==='recovery'){
    const raw=form.closest('dialog').rawRecovery;
@@ -773,15 +1032,19 @@ document.addEventListener('submit',async e=>{
    if(submit.disabled)return;
    submit.disabled=true;
    try{
+    if(dlg.importWorkspace)guardWorkspace(dlg.importWorkspace);
+    if(stateStore!==guestStore)drivePanel.pause();
+    const isAccount=stateStore!==guestStore;
     if(await commit(n=>{
      const { _hexlogDrivePause:ignored, diary:diaryIgnored, depots:depotsIgnored, depotPiles:pilesIgnored, ...data }=dlg.imported;
      Object.assign(n,data);
+     if(isAccount)n._hexlogDrivePause=id();
     },{
-     
+     skipSync:true,
      allowUnreadable:true,expectedRaw:dlg.expectedImportRaw,
      onError:message=>{output.hidden=false;output.textContent=ui(message)}
     })){
-     other=false;calc=calcDrafts.forFaction(state.faction);closeDialog();render();notice('Copia importada.');
+     other=false;calc=calcDrafts.forFaction(state.faction);closeDialog();render();notice(stateStore===guestStore?'Copia importada.':'Copia importada solo aquí; la sincronización está pausada.');
     }
    }finally{submit.disabled=false;}
    return;
@@ -790,5 +1053,6 @@ document.addEventListener('submit',async e=>{
 });
 route=routeFromLocation();
 render();
+drivePanel.restoreTab();
 refreshFollowingWar();
-if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js?v=0.2.0').catch(e=>console.warn('Modo sin conexión no disponible',e));
+if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js?v=0.3.0').catch(e=>console.warn('Modo sin conexión no disponible',e));

@@ -1,5 +1,5 @@
 import {ui,formatUI} from './i18n.mjs?v=0.1.83';
-import {depotIconSource} from './depot-icons.mjs?v=0.1.87'
+import {depotIconSource} from './depot-icons.mjs?v=0.3.0'
 import {mapIconPath} from './map-icon-art.mjs?v=0.1.56'
 let serial = 0
 

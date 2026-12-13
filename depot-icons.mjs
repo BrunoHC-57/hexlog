@@ -1,4 +1,4 @@
-import {vehiclePortraits,portraitSource} from './vehicle-art.mjs?v=0.1.86';
+import {vehiclePortraits,portraitSource} from './vehicle-art.mjs?v=0.3.0';
 import {mapDisplayIconPath} from './map-icon-art.mjs?v=0.1.56';
 import {wikiEntityIndex,wikiEntityMetadata} from './wiki-entity-labels.mjs';
 
@@ -79,9 +79,7 @@ export function depotIconFor(item,unit,category){
 const approvedMapArt = new Map([
  ['chatarra',20],['componentes',21],['azufre',23],['carbon',61],
 ]);
-const approvedStructureArt = new Set(dedicated.filter(([id])=>id.startsWith('structure:')).map(([,icon])=>icon));
 export function depotIconSource(icon){
- if(approvedStructureArt.has(icon))return `./structure-art/${icon}.webp?v=0.1.87`;
  const portrait=portraitSource(icon);
  if(portrait)return portrait;
  const original=mapDisplayIconPath(approvedMapArt.get(icon));

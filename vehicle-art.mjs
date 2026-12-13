@@ -1,4 +1,5 @@
-// Reviewed artwork for exact Foxhole catalog models. No game images are hosted.
+// Retratos vectoriales propios de HEXLOG (ver scripts/generate-vehicle-art.py y depot-icons/naval-*.svg).
+// No se alojan imágenes, renders ni capturas del juego.
 export const vehiclePortraits = Object.freeze({
   'vehicle:LargeShipDestroyerC':'naval-conqueror',
   'vehicle:LargeShipDestroyerW':'naval-blacksteele',
@@ -41,5 +42,5 @@ export const vehiclePortraits = Object.freeze({
 })
 const knownPortraits=new Set(Object.values(vehiclePortraits))
 export function portraitSource(slug){
- return knownPortraits.has(slug)?`./vehicle-art/${slug}.${slug==='tank-juggernaut'?'svg':'webp'}?v=0.1.86`:null
+ return knownPortraits.has(slug)?`./vehicle-art/${slug}.svg?v=0.3.0`:null
 }
