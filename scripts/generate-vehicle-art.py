@@ -104,6 +104,29 @@ def shade(pts_top, P):
         'L'.join('%s %s' % (f(x), f(y)) for x, y in pts_top), P['light'])
 
 
+def torpedo(x, cy, length, th, P, fins=True):
+    """Torpedo de perfil cenital: cuerpo, ojiva dorada, bandas, aletas y hélice."""
+    n = th * 0.9
+    s = '<path d="M%s %sL%s %sQ%s %s %s %sL%s %sL%s %sZ" fill="#8d988f" stroke="%s" stroke-width="1.2" stroke-linejoin="round"/>' % (
+        f(x), f(cy - th / 2), f(x + length - n), f(cy - th / 2), f(x + length + 1), f(cy), f(x + length - n), f(cy + th / 2),
+        f(x), f(cy + th / 2), f(x), f(cy - th / 2), LINE)
+    s += '<path d="M%s %sQ%s %s %s %sL%s %sQ%s %s %s %sZ" fill="#c9a24a" stroke="%s" stroke-width="1" stroke-linejoin="round"/>' % (
+        f(x + length - n), f(cy - th / 2), f(x + length + 1), f(cy), f(x + length - n), f(cy + th / 2),
+        f(x + length - n), f(cy + th / 2), f(x + length - n - 2), f(cy), f(x + length - n), f(cy - th / 2), LINE)
+    s += line(x + length * 0.38, cy - th / 2 + .4, x + length * 0.38, cy + th / 2 - .4, '#3c4640', 1.1)
+    s += line(x + length * 0.5, cy - th / 2 + .4, x + length * 0.5, cy + th / 2 - .4, '#3c4640', 1.1)
+    if fins:
+        s += poly([(x + 1, cy - th / 2), (x - 3, cy - th / 2 - 3.2), (x + 5, cy - th / 2)], '#6a746c', sw=1)
+        s += poly([(x + 1, cy + th / 2), (x - 3, cy + th / 2 + 3.2), (x + 5, cy + th / 2)], '#6a746c', sw=1)
+        s += ell(x - 1.6, cy, 1.1, th / 2 + 1.2, '#dfe4d6', sw=.8)
+    return s
+
+
+def torpedo_badge(P):
+    """Pictograma de torpedo en la esquina, para reconocer de un vistazo los torpederos."""
+    return rect(3, 59, 40, 11, '#1a211c', r=3, sw=1) + torpedo(8, 64.5, 30, 4.6, P)
+
+
 # ---------------------------------------------------------------- TANQUES
 def tank_medium(P):  # Lance
     s = tracks(12, 114, 47, 15, 7, P)
@@ -303,7 +326,7 @@ def plane_twinboom(P, W, bomb=None, pods=False, span=31):  # bimotor de doble bo
         s += prop(97, cy, 15, P)
     s += ell(92, 36, 14, 6, P['body']) + ell(98, 36, 5, 3, P['glass'], sw=1)
     if bomb == 'torp':
-        s += rect(80, 33.5, 26, 5, P['metal'], r=2.5, sw=1.2) + rect(76, 31, 3, 10, P['accent'], r=1, sw=1)
+        s += torpedo(70, 36, 42, 5.4, P) + torpedo_badge(P)
     if bomb == 'bombs':
         for dy in (-8, 8):
             s += ell(70, 36 + dy, 5, 2.4, P['metal'], sw=1)
@@ -362,7 +385,7 @@ TANKS = {
     'air-siren': ('C', 'Siren (torpedero)', lambda P: plane_twinboom(P, False, bomb='torp')),
     'air-tzykalia': ('C', 'Tzykalia (bombardero)', lambda P: plane_bomber(P, False)),
     'air-pegasus': ('C', 'Pegasus (paracaidistas)', lambda P: plane_twinboom(P, False, span=33)),
-    'air-man-o-war': ('W', 'Man-o-War (torpedero)', lambda P: plane_bomber(P, True) + rect(56, 33.5, 30, 5, P['metal'], r=2.5, sw=1.2)),
+    'air-man-o-war': ('W', 'Man-o-War (torpedero)', lambda P: plane_bomber(P, True) + torpedo(52, 36, 44, 5.4, P) + torpedo_badge(P)),
     'air-zealot': ('W', 'Zealot (paracaidistas)', lambda P: plane_bomber(P, True)),
     'air-white-raven': ('W', 'White Raven (hidroavión)', lambda P: plane_seaplane(P, True)),
     'air-welkinrive': ('W', 'Welkinrive (bombardero pesado)', lambda P: plane_bomber(P, True, four=True)),
